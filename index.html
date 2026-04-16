@@ -1,1037 +1,1039 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VERITAS — News Authenticity Engine</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
-
-  <style>
-    /* ── RESET & BASE ───────────────────────────────────────────── */
-    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
-
-    :root {
-      --black:   #0a0a0a;
-      --white:   #f5f5f0;
-      --grey:    #888880;
-      --dimgrey: #2a2a2a;
-      --border:  #2e2e2e;
-      --accent:  #f5f5f0;
-      --real:    #c8f7d0;
-      --fake:    #f7c8c8;
-      --radius:  4px;
-      --font-display: 'Bebas Neue', sans-serif;
-      --font-mono:    'DM Mono', monospace;
-      --font-body:    'DM Sans', sans-serif;
-    }
-
-    html { scroll-behavior: smooth; }
-
-    body {
-      background: var(--black);
-      color: var(--white);
-      font-family: var(--font-body);
-      min-height: 100vh;
-      overflow-x: hidden;
-      cursor: none;
-    }
-
-    /* ── CUSTOM CURSOR ──────────────────────────────────────────── */
-    #cursor {
-      position: fixed;
-      width: 10px; height: 10px;
-      background: var(--white);
-      border-radius: 50%;
-      pointer-events: none;
-      z-index: 9999;
-      transform: translate(-50%, -50%);
-      transition: width .2s, height .2s, opacity .2s;
-      mix-blend-mode: difference;
-    }
-    #cursor-ring {
-      position: fixed;
-      width: 36px; height: 36px;
-      border: 1px solid rgba(245,245,240,.4);
-      border-radius: 50%;
-      pointer-events: none;
-      z-index: 9998;
-      transform: translate(-50%, -50%);
-      transition: transform .12s ease-out, width .2s, height .2s;
-      mix-blend-mode: difference;
-    }
-    body:hover #cursor { opacity: 1; }
-
-    /* ── NOISE OVERLAY ──────────────────────────────────────────── */
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
-      pointer-events: none;
-      z-index: 1;
-      opacity: .5;
-    }
-
-    /* ── SCANLINES ──────────────────────────────────────────────── */
-    body::after {
-      content: '';
-      position: fixed;
-      inset: 0;
-      background: repeating-linear-gradient(
-        0deg, transparent, transparent 2px,
-        rgba(0,0,0,.03) 2px, rgba(0,0,0,.03) 4px
-      );
-      pointer-events: none;
-      z-index: 2;
-    }
-
-    /* ── LAYOUT ─────────────────────────────────────────────────── */
-    .page { position: relative; z-index: 3; max-width: 900px; margin: 0 auto; padding: 0 32px 80px; }
-
-    /* ── HEADER ─────────────────────────────────────────────────── */
-    header {
-      padding: 48px 0 0;
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 24px;
-      animation: slideDown .8s cubic-bezier(.16,1,.3,1) both;
-    }
-
-    .brand { display: flex; flex-direction: column; gap: 2px; }
-
-    .brand-name {
-      font-family: var(--font-display);
-      font-size: clamp(3rem, 8vw, 6rem);
-      letter-spacing: .05em;
-      line-height: .9;
-      color: var(--white);
-    }
-
-    .brand-sub {
-      font-family: var(--font-mono);
-      font-size: .65rem;
-      color: var(--grey);
-      letter-spacing: .25em;
-      text-transform: uppercase;
-    }
-
-    .header-meta {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 6px;
-      padding-top: 8px;
-    }
-
-    .status-dot {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-family: var(--font-mono);
-      font-size: .7rem;
-      color: var(--grey);
-    }
-
-    .dot {
-      width: 6px; height: 6px;
-      background: #4ade80;
-      border-radius: 50%;
-      animation: blink 2s step-end infinite;
-    }
-
-    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
-
-    /* ── HERO STRIP ─────────────────────────────────────────────── */
-    .hero {
-      padding: 56px 0 40px;
-      animation: fadeUp .9s .2s cubic-bezier(.16,1,.3,1) both;
-    }
-
-    .hero h2 {
-      font-family: var(--font-display);
-      font-size: clamp(2rem, 5vw, 3.5rem);
-      letter-spacing: .04em;
-      line-height: 1;
-      color: var(--white);
-      max-width: 620px;
-    }
-
-    .hero p {
-      margin-top: 16px;
-      font-size: .95rem;
-      color: var(--grey);
-      max-width: 480px;
-      line-height: 1.7;
-      font-weight: 300;
-    }
-
-    /* ── INPUT SECTION ──────────────────────────────────────────── */
-    .input-section {
-      animation: fadeUp .9s .35s cubic-bezier(.16,1,.3,1) both;
-    }
-
-    .input-label {
-      font-family: var(--font-mono);
-      font-size: .65rem;
-      color: var(--grey);
-      letter-spacing: .2em;
-      text-transform: uppercase;
-      margin-bottom: 12px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .input-label::after {
-      content: '';
-      flex: 1;
-      height: 1px;
-      background: var(--border);
-    }
-
-    .textarea-wrap {
-      position: relative;
-    }
-
-    textarea {
-      width: 100%;
-      background: var(--dimgrey);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 20px 24px;
-      font-family: var(--font-body);
-      font-size: 1rem;
-      font-weight: 300;
-      color: var(--white);
-      resize: vertical;
-      min-height: 160px;
-      line-height: 1.7;
-      transition: border-color .2s, box-shadow .2s;
-      caret-color: var(--white);
-    }
-
-    textarea::placeholder { color: #444; }
-
-    textarea:focus {
-      outline: none;
-      border-color: #555;
-      box-shadow: 0 0 0 3px rgba(245,245,240,.04);
-    }
-
-    .char-count {
-      position: absolute;
-      bottom: 12px;
-      right: 16px;
-      font-family: var(--font-mono);
-      font-size: .65rem;
-      color: #444;
-      pointer-events: none;
-    }
-
-    /* ── ACTIONS ────────────────────────────────────────────────── */
-    .actions {
-      display: flex;
-      gap: 12px;
-      margin-top: 16px;
-      flex-wrap: wrap;
-    }
-
-    .btn-primary {
-      flex: 1;
-      min-width: 200px;
-      background: var(--white);
-      color: var(--black);
-      border: none;
-      border-radius: var(--radius);
-      padding: 16px 32px;
-      font-family: var(--font-display);
-      font-size: 1.2rem;
-      letter-spacing: .1em;
-      cursor: none;
-      position: relative;
-      overflow: hidden;
-      transition: transform .15s, box-shadow .15s;
-    }
-
-    .btn-primary::before {
-      content: '';
-      position: absolute;
-      inset: 0;
-      background: var(--black);
-      transform: translateX(-101%);
-      transition: transform .3s cubic-bezier(.16,1,.3,1);
-    }
-
-    .btn-primary span { position: relative; z-index: 1; }
-
-    .btn-primary:hover::before { transform: translateX(0); }
-    .btn-primary:hover span { color: var(--white); }
-    .btn-primary:hover { box-shadow: 0 0 0 1px var(--white); }
-    .btn-primary:active { transform: scale(.98); }
-
-    .btn-ghost {
-      background: transparent;
-      color: var(--grey);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 16px 24px;
-      font-family: var(--font-mono);
-      font-size: .75rem;
-      letter-spacing: .1em;
-      cursor: none;
-      transition: border-color .2s, color .2s;
-    }
-
-    .btn-ghost:hover { border-color: #555; color: var(--white); }
-
-    /* ── EXAMPLES ───────────────────────────────────────────────── */
-    .examples-section {
-      margin-top: 40px;
-      animation: fadeUp .9s .5s cubic-bezier(.16,1,.3,1) both;
-    }
-
-    .examples-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 1px;
-      background: var(--border);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      overflow: hidden;
-      margin-top: 12px;
-    }
-
-    .example-item {
-      background: var(--black);
-      padding: 16px 20px;
-      cursor: none;
-      transition: background .2s;
-      display: flex;
-      align-items: flex-start;
-      gap: 12px;
-    }
-
-    .example-item:hover { background: #111; }
-
-    .ex-tag {
-      font-family: var(--font-mono);
-      font-size: .6rem;
-      padding: 3px 7px;
-      border-radius: 2px;
-      flex-shrink: 0;
-      margin-top: 2px;
-    }
-
-    .ex-tag.real { background: rgba(200,247,208,.1); color: #6ee7a0; }
-    .ex-tag.fake { background: rgba(247,200,200,.1); color: #e7a0a0; }
-
-    .ex-text {
-      font-size: .85rem;
-      color: var(--grey);
-      line-height: 1.5;
-      transition: color .2s;
-    }
-
-    .example-item:hover .ex-text { color: var(--white); }
-
-    /* ── DIVIDER ────────────────────────────────────────────────── */
-    .divider {
-      border: none;
-      border-top: 1px solid var(--border);
-      margin: 48px 0;
-    }
-
-    /* ── LOADER ─────────────────────────────────────────────────── */
-    #loader {
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      gap: 20px;
-      padding: 48px 0;
-    }
-
-    .loader-bar-wrap {
-      width: 240px;
-      height: 2px;
-      background: var(--border);
-      border-radius: 1px;
-      overflow: hidden;
-    }
-
-    .loader-bar {
-      height: 100%;
-      background: var(--white);
-      width: 0%;
-      animation: loadBar 1.6s ease-in-out infinite;
-      border-radius: 1px;
-    }
-
-    @keyframes loadBar {
-      0%   { width: 0%;   margin-left: 0%; }
-      50%  { width: 60%;  margin-left: 20%; }
-      100% { width: 0%;   margin-left: 100%; }
-    }
-
-    .loader-text {
-      font-family: var(--font-mono);
-      font-size: .7rem;
-      color: var(--grey);
-      letter-spacing: .2em;
-      animation: pulse2 1.2s ease-in-out infinite;
-    }
-
-    @keyframes pulse2 { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
-
-    /* ── RESULT ─────────────────────────────────────────────────── */
-    #result { display: none; }
-
-    .result-card {
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      overflow: hidden;
-      animation: revealCard .6s cubic-bezier(.16,1,.3,1) both;
-    }
-
-    @keyframes revealCard {
-      from { opacity: 0; transform: translateY(20px); }
-      to   { opacity: 1; transform: translateY(0); }
-    }
-
-    .result-header {
-      padding: 28px 32px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .result-header.is-real { background: rgba(200,247,208,.06); }
-    .result-header.is-fake { background: rgba(247,200,200,.06); }
-
-    .result-verdict {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-    }
-
-    .verdict-icon {
-      font-size: 2.2rem;
-      line-height: 1;
-    }
-
-    .verdict-label {
-      font-family: var(--font-display);
-      font-size: clamp(2rem, 5vw, 3.5rem);
-      letter-spacing: .08em;
-      line-height: 1;
-    }
-
-    .verdict-label.real { color: #6ee7a0; }
-    .verdict-label.fake { color: #e7a0a0; }
-
-    .result-conf {
-      text-align: right;
-    }
-
-    .conf-number {
-      font-family: var(--font-display);
-      font-size: 3rem;
-      line-height: 1;
-      color: var(--white);
-    }
-
-    .conf-label {
-      font-family: var(--font-mono);
-      font-size: .6rem;
-      color: var(--grey);
-      letter-spacing: .15em;
-      text-transform: uppercase;
-    }
-
-    /* ── GAUGE ──────────────────────────────────────────────────── */
-    .gauge-row {
-      padding: 20px 32px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .gauge-track {
-      height: 3px;
-      background: var(--border);
-      border-radius: 2px;
-      overflow: hidden;
-    }
-
-    .gauge-fill {
-      height: 100%;
-      width: 0%;
-      border-radius: 2px;
-      transition: width 1s cubic-bezier(.16,1,.3,1);
-    }
-
-    .gauge-fill.real { background: #6ee7a0; }
-    .gauge-fill.fake { background: #e7a0a0; }
-
-    .gauge-meta {
-      display: flex;
-      justify-content: space-between;
-      margin-top: 8px;
-      font-family: var(--font-mono);
-      font-size: .6rem;
-      color: var(--grey);
-    }
-
-    /* ── STATS ROW ──────────────────────────────────────────────── */
-    .stats-row {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 1px;
-      background: var(--border);
-    }
-
-    .stat {
-      background: var(--black);
-      padding: 24px 32px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .stat-k {
-      font-family: var(--font-mono);
-      font-size: .6rem;
-      color: var(--grey);
-      letter-spacing: .18em;
-      text-transform: uppercase;
-    }
-
-    .stat-v {
-      font-family: var(--font-display);
-      font-size: 2rem;
-      letter-spacing: .05em;
-      color: var(--white);
-    }
-
-    /* ── RESOURCES ──────────────────────────────────────────────── */
-    .resources-section {
-      margin-top: 48px;
-      animation: fadeUp .9s .65s cubic-bezier(.16,1,.3,1) both;
-    }
-
-    .resources-list {
-      display: flex;
-      gap: 12px;
-      margin-top: 12px;
-      flex-wrap: wrap;
-    }
-
-    .res-link {
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 12px 20px;
-      font-family: var(--font-mono);
-      font-size: .7rem;
-      color: var(--grey);
-      text-decoration: none;
-      letter-spacing: .1em;
-      transition: border-color .2s, color .2s;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .res-link:hover { border-color: #555; color: var(--white); }
-
-    .res-arrow { transition: transform .2s; }
-    .res-link:hover .res-arrow { transform: translate(3px, -3px); }
-
-    /* ── FOOTER ─────────────────────────────────────────────────── */
-    footer {
-      margin-top: 80px;
-      padding-top: 24px;
-      border-top: 1px solid var(--border);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: gap;
-      animation: fadeUp .9s .8s cubic-bezier(.16,1,.3,1) both;
-    }
-
-    .footer-brand {
-      font-family: var(--font-display);
-      font-size: 1.2rem;
-      letter-spacing: .1em;
-    }
-
-    .footer-meta {
-      font-family: var(--font-mono);
-      font-size: .65rem;
-      color: var(--grey);
-      text-align: right;
-      line-height: 1.8;
-    }
-
-    /* ── TICKER ─────────────────────────────────────────────────── */
-    .ticker-wrap {
-      overflow: hidden;
-      border-top: 1px solid var(--border);
-      border-bottom: 1px solid var(--border);
-      padding: 10px 0;
-      margin: 32px 0;
-      animation: fadeUp .9s .45s cubic-bezier(.16,1,.3,1) both;
-    }
-
-    .ticker {
-      display: flex;
-      gap: 48px;
-      width: max-content;
-      animation: ticker 18s linear infinite;
-      font-family: var(--font-mono);
-      font-size: .65rem;
-      color: var(--grey);
-      letter-spacing: .15em;
-      white-space: nowrap;
-    }
-
-    @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-
-    /* ── ANIMATIONS ─────────────────────────────────────────────── */
-    @keyframes slideDown {
-      from { opacity: 0; transform: translateY(-20px); }
-      to   { opacity: 1; transform: translateY(0); }
-    }
-
-    @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(24px); }
-      to   { opacity: 1; transform: translateY(0); }
-    }
-
-    /* ── RESPONSIVE ─────────────────────────────────────────────── */
-    @media (max-width: 600px) {
-      .page { padding: 0 20px 60px; }
-      .examples-grid { grid-template-columns: 1fr; }
-      .stats-row { grid-template-columns: 1fr 1fr; }
-      .result-header { flex-direction: column; align-items: flex-start; gap: 16px; }
-      footer { flex-direction: column; gap: 12px; align-items: flex-start; }
-      .footer-meta { text-align: left; }
-      .actions { flex-direction: column; }
-      .btn-primary { min-width: unset; }
-    }
-  </style>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>VERITAS — News Authenticity Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+<style>
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --black:#0a0a0a;--white:#f5f5f0;--grey:#888880;--dim:#1e1e1e;
+  --border:#2e2e2e;--real:#6ee7a0;--real-bg:rgba(110,231,160,.07);
+  --fake:#e7a0a0;--fake-bg:rgba(231,160,160,.07);
+  --radius:4px;--sidebar:220px;
+  --font-d:'Bebas Neue',sans-serif;
+  --font-m:'DM Mono',monospace;
+  --font-b:'DM Sans',sans-serif;
+}
+html,body{height:100%;overflow:hidden}
+body{background:var(--black);color:var(--white);font-family:var(--font-b);cursor:none}
+
+/* noise + scan */
+body::before{content:'';position:fixed;inset:0;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.04'/%3E%3C/svg%3E");pointer-events:none;z-index:1;opacity:.4}
+body::after{content:'';position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.025) 2px,rgba(0,0,0,.025) 4px);pointer-events:none;z-index:2}
+
+/* cursor */
+#cur{position:fixed;width:10px;height:10px;background:var(--white);border-radius:50%;pointer-events:none;z-index:9999;transform:translate(-50%,-50%);transition:width .2s,height .2s;mix-blend-mode:difference}
+#cur-r{position:fixed;width:34px;height:34px;border:1px solid rgba(245,245,240,.35);border-radius:50%;pointer-events:none;z-index:9998;transform:translate(-50%,-50%);transition:transform .12s ease-out,width .2s,height .2s}
+
+/* ── SHELL ──────────────────────────────────────────────────────────────────── */
+.shell{display:flex;flex-direction:column;height:100vh;position:relative;z-index:3}
+
+/* ── HEADER ─────────────────────────────────────────────────────────────────── */
+header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 36px;height:64px;border-bottom:1px solid var(--border);
+  flex-shrink:0;
+}
+.brand{display:flex;align-items:baseline;gap:14px}
+.brand-name{font-family:var(--font-d);font-size:2rem;letter-spacing:.08em;line-height:1}
+.brand-sub{font-family:var(--font-m);font-size:.6rem;color:var(--grey);letter-spacing:.2em;text-transform:uppercase}
+.header-right{display:flex;align-items:center;gap:18px}
+.status-pill{display:flex;align-items:center;gap:7px;font-family:var(--font-m);font-size:.65rem;color:var(--grey)}
+.dot{width:6px;height:6px;background:#4ade80;border-radius:50%;animation:blink 2s step-end infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}
+.hdr-btn{background:none;border:1px solid var(--border);color:var(--grey);font-family:var(--font-m);font-size:.62rem;padding:5px 11px;border-radius:var(--radius);cursor:none;letter-spacing:.05em;transition:border-color .2s,color .2s}
+.hdr-btn:hover{border-color:#555;color:var(--white)}
+
+/* ── TABS ───────────────────────────────────────────────────────────────────── */
+.tab-bar{
+  display:flex;border-bottom:1px solid var(--border);
+  padding:0 36px;flex-shrink:0;
+}
+.tab-btn{
+  font-family:var(--font-m);font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;
+  padding:14px 20px;border:none;background:none;color:var(--grey);cursor:none;
+  border-bottom:2px solid transparent;margin-bottom:-1px;transition:color .2s,border-color .2s;
+}
+.tab-btn:hover{color:var(--white)}
+.tab-btn.active{color:var(--white);border-bottom-color:var(--white)}
+
+/* ticker */
+.ticker-wrap{overflow:hidden;border-bottom:1px solid var(--border);flex-shrink:0;height:32px;display:flex;align-items:center}
+.ticker{display:flex;gap:20px;animation:tick 28s linear infinite;white-space:nowrap;font-family:var(--font-m);font-size:.58rem;letter-spacing:.15em;color:#444}
+@keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+
+/* ── CONTENT ────────────────────────────────────────────────────────────────── */
+.content{flex:1;overflow:hidden;display:flex}
+.panel{display:none;width:100%;height:100%;overflow-y:auto;padding:36px}
+.panel.active{display:block}
+.panel-two{display:none;width:100%;height:100%;overflow-y:auto}
+.panel-two.active{display:grid;grid-template-columns:1fr 1fr;height:100%}
+.panel-two .pane{padding:36px;overflow-y:auto}
+.panel-two .pane:first-child{border-right:1px solid var(--border)}
+
+/* ── SECTION LABEL ──────────────────────────────────────────────────────────── */
+.sec-label{
+  font-family:var(--font-m);font-size:.6rem;color:var(--grey);
+  letter-spacing:.2em;text-transform:uppercase;margin-bottom:14px;
+  display:flex;align-items:center;gap:10px;
+}
+.sec-label::after{content:'';flex:1;height:1px;background:var(--border)}
+
+/* ── TEXTAREA ───────────────────────────────────────────────────────────────── */
+.ta-wrap{position:relative}
+textarea,input[type=text],input[type=url]{
+  width:100%;background:var(--dim);border:1px solid var(--border);
+  border-radius:var(--radius);padding:18px 22px;font-family:var(--font-b);
+  font-size:.95rem;font-weight:300;color:var(--white);resize:vertical;
+  min-height:150px;line-height:1.7;transition:border-color .2s,box-shadow .2s;
+  caret-color:var(--white);
+}
+input[type=text],input[type=url]{min-height:unset;resize:none;height:46px;padding:0 16px}
+textarea::placeholder,input::placeholder{color:#444}
+textarea:focus,input:focus{outline:none;border-color:#555;box-shadow:0 0 0 3px rgba(245,245,240,.04)}
+.char-c{position:absolute;bottom:10px;right:14px;font-family:var(--font-m);font-size:.6rem;color:#444;pointer-events:none}
+
+/* ── BUTTONS ────────────────────────────────────────────────────────────────── */
+.actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+.btn-p{
+  background:var(--white);color:var(--black);border:none;border-radius:var(--radius);
+  padding:13px 28px;font-family:var(--font-d);font-size:1.1rem;letter-spacing:.1em;
+  cursor:none;position:relative;overflow:hidden;transition:transform .15s,box-shadow .15s;
+}
+.btn-p::before{content:'';position:absolute;inset:0;background:var(--black);transform:translateX(-101%);transition:transform .3s cubic-bezier(.16,1,.3,1)}
+.btn-p span{position:relative;z-index:1}
+.btn-p:hover::before{transform:translateX(0)}
+.btn-p:hover span{color:var(--white)}
+.btn-p:hover{box-shadow:0 0 0 1px var(--white)}
+.btn-p:active{transform:scale(.98)}
+.btn-g{
+  background:transparent;color:var(--grey);border:1px solid var(--border);
+  border-radius:var(--radius);padding:13px 20px;font-family:var(--font-m);
+  font-size:.75rem;letter-spacing:.08em;cursor:none;transition:border-color .2s,color .2s;
+}
+.btn-g:hover{border-color:#555;color:var(--white)}
+
+/* ── RESULT CARD ────────────────────────────────────────────────────────────── */
+#result-box,#url-result-box{margin-top:28px}
+.r-card{border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;animation:fadeUp .4s ease}
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+.r-header{padding:24px 28px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border)}
+.r-header.is-real{background:var(--real-bg)}
+.r-header.is-fake{background:var(--fake-bg)}
+.r-verdict{display:flex;align-items:center;gap:14px}
+.r-icon{font-size:2rem;line-height:1}
+.r-label{font-family:var(--font-d);font-size:clamp(1.8rem,4vw,3rem);letter-spacing:.08em}
+.r-label.real{color:var(--real)}.r-label.fake{color:var(--fake)}
+.r-conf-num{font-family:var(--font-d);font-size:2.4rem;line-height:1;color:var(--white)}
+.r-conf-lbl{font-family:var(--font-m);font-size:.55rem;color:var(--grey);letter-spacing:.15em;text-transform:uppercase;margin-top:2px}
+.r-gauge{padding:16px 28px;border-bottom:1px solid var(--border)}
+.gauge-track{height:3px;background:var(--border);border-radius:2px;overflow:hidden}
+.gauge-fill{height:100%;width:0%;border-radius:2px;transition:width 1.1s cubic-bezier(.16,1,.3,1)}
+.gauge-fill.real{background:var(--real)}.gauge-fill.fake{background:var(--fake)}
+.gauge-meta{display:flex;justify-content:space-between;margin-top:6px;font-family:var(--font-m);font-size:.58rem;color:#555}
+.r-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--border)}
+.r-stat{background:var(--black);padding:18px 22px}
+.stat-k{font-family:var(--font-m);font-size:.58rem;color:var(--grey);letter-spacing:.12em;text-transform:uppercase;margin-bottom:5px}
+.stat-v{font-family:var(--font-d);font-size:1.4rem;letter-spacing:.05em}
+
+/* alert */
+.alert{padding:12px 18px;border-radius:var(--radius);font-family:var(--font-m);font-size:.72rem;margin-top:12px;border:1px solid}
+.alert-warn{background:rgba(251,191,36,.07);border-color:rgba(251,191,36,.3);color:#fbbf24}
+.alert-info{background:rgba(99,179,237,.07);border-color:rgba(99,179,237,.3);color:#63b3ed}
+.alert-bad{background:rgba(231,160,160,.07);border-color:rgba(231,160,160,.3);color:var(--fake)}
+.alert-good{background:rgba(110,231,160,.07);border-color:rgba(110,231,160,.3);color:var(--real)}
+
+/* word chips */
+.chip-wrap{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.chip{font-family:var(--font-m);font-size:.65rem;padding:4px 10px;border-radius:3px;background:rgba(245,245,240,.08);color:var(--white);transition:background .2s}
+
+/* examples */
+.ex-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.ex-item{border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;cursor:none;transition:border-color .2s,background .2s}
+.ex-item:hover{border-color:#555;background:var(--dim)}
+.ex-tag{font-family:var(--font-m);font-size:.58rem;letter-spacing:.1em;text-transform:uppercase;margin-bottom:6px;display:block}
+.ex-tag.real{color:var(--real)}.ex-tag.fake{color:var(--fake)}
+.ex-txt{font-size:.82rem;color:var(--grey);line-height:1.5}
+
+/* loader */
+.loader{display:none;margin-top:18px}
+.loader-track{height:2px;background:var(--border);overflow:hidden;border-radius:2px}
+.loader-bar{height:100%;background:var(--white);animation:load 1.4s ease-in-out infinite}
+@keyframes load{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}
+.loader-txt{font-family:var(--font-m);font-size:.6rem;color:var(--grey);letter-spacing:.15em;margin-top:8px;text-transform:uppercase}
+
+/* ── URL tab ────────────────────────────────────────────────────────────────── */
+.source-badge{display:inline-flex;align-items:center;gap:8px;font-family:var(--font-m);font-size:.68rem;padding:6px 14px;border-radius:20px;border:1px solid;margin-top:12px}
+.source-badge.credible{border-color:var(--real);color:var(--real);background:var(--real-bg)}
+.source-badge.unreliable{border-color:var(--fake);color:var(--fake);background:var(--fake-bg)}
+.source-badge.unknown{border-color:#444;color:#888;background:rgba(255,255,255,.03)}
+.extracted-preview{background:var(--dim);border:1px solid var(--border);border-radius:var(--radius);padding:16px;margin-top:14px;font-size:.82rem;color:var(--grey);line-height:1.7;max-height:180px;overflow-y:auto;display:none}
+
+/* ── BATCH tab ──────────────────────────────────────────────────────────────── */
+.drop-zone{
+  border:2px dashed var(--border);border-radius:var(--radius);padding:48px 36px;
+  text-align:center;cursor:none;transition:border-color .2s,background .2s;
+}
+.drop-zone:hover,.drop-zone.drag{border-color:#555;background:var(--dim)}
+.drop-icon{font-size:2.5rem;margin-bottom:12px}
+.drop-title{font-family:var(--font-d);font-size:1.4rem;letter-spacing:.05em;margin-bottom:6px}
+.drop-sub{font-family:var(--font-m);font-size:.65rem;color:var(--grey)}
+#batch-file{display:none}
+.batch-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--border);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;margin-top:24px;display:none}
+.b-stat{background:var(--black);padding:18px 20px}
+.progress-wrap{margin-top:18px;display:none}
+.progress-track{height:3px;background:var(--border);border-radius:2px;overflow:hidden}
+.progress-fill{height:100%;background:var(--white);border-radius:2px;transition:width .2s}
+.progress-txt{font-family:var(--font-m);font-size:.6rem;color:var(--grey);margin-top:6px}
+.batch-table-wrap{margin-top:20px;display:none;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.8rem}
+th{font-family:var(--font-m);font-size:.6rem;letter-spacing:.1em;text-transform:uppercase;color:var(--grey);padding:10px 14px;text-align:left;border-bottom:1px solid var(--border)}
+td{padding:10px 14px;border-bottom:1px solid #1a1a1a;color:var(--white);font-size:.8rem}
+tr:hover td{background:var(--dim)}
+.badge-fake,.badge-real{font-family:var(--font-m);font-size:.6rem;letter-spacing:.08em;padding:3px 9px;border-radius:3px}
+.badge-fake{background:var(--fake-bg);color:var(--fake);border:1px solid rgba(231,160,160,.2)}
+.badge-real{background:var(--real-bg);color:var(--real);border:1px solid rgba(110,231,160,.2)}
+
+/* ── HISTORY tab ────────────────────────────────────────────────────────────── */
+.hist-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--border);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;margin-bottom:24px}
+.mini-bars{display:flex;align-items:flex-end;gap:3px;height:60px;margin-top:10px}
+.mini-bar{flex:1;border-radius:2px 2px 0 0;min-height:3px;transition:height .4s}
+.chart-area{background:var(--dim);border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin-bottom:20px}
+.chart-title{font-family:var(--font-m);font-size:.62rem;color:var(--grey);letter-spacing:.12em;text-transform:uppercase;margin-bottom:14px}
+
+/* ── FEEDBACK tab ───────────────────────────────────────────────────────────── */
+.form-group{margin-bottom:18px}
+.form-label{font-family:var(--font-m);font-size:.62rem;color:var(--grey);letter-spacing:.12em;text-transform:uppercase;margin-bottom:8px;display:block}
+select{
+  width:100%;background:var(--dim);border:1px solid var(--border);color:var(--white);
+  font-family:var(--font-m);font-size:.8rem;padding:10px 14px;border-radius:var(--radius);
+  cursor:none;appearance:none;
+}
+select:focus{outline:none;border-color:#555}
+.fb-list{margin-top:24px}
+.fb-item{border:1px solid var(--border);border-radius:var(--radius);padding:16px 18px;margin-bottom:10px}
+.fb-meta{font-family:var(--font-m);font-size:.6rem;color:var(--grey);margin-bottom:8px}
+.fb-text{font-size:.82rem;color:var(--white);line-height:1.5}
+
+/* ── SETTINGS MODAL ─────────────────────────────────────────────────────────── */
+.overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:10000}
+.modal{
+  display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
+  background:#111;border:1px solid var(--border);border-radius:8px;
+  padding:32px;z-index:10001;width:min(460px,90vw);
+}
+.modal-title{font-family:var(--font-d);font-size:1.4rem;margin-bottom:4px}
+.modal-sub{font-family:var(--font-m);font-size:.68rem;color:#666;margin-bottom:20px}
+.modal-label{font-family:var(--font-m);font-size:.65rem;color:#888;display:block;margin-bottom:8px}
+.modal-input{
+  width:100%;background:#1a1a1a;border:1px solid #333;color:var(--white);
+  font-family:var(--font-m);font-size:.8rem;padding:10px 14px;
+  border-radius:var(--radius);outline:none;box-sizing:border-box;margin-bottom:16px;min-height:unset;
+}
+.modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:4px}
+
+/* ── DIVIDER ────────────────────────────────────────────────────────────────── */
+hr{border:none;border-top:1px solid var(--border);margin:28px 0}
+
+/* scrollbar */
+::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#333;border-radius:2px}
+
+/* responsive */
+@media(max-width:900px){
+  .panel-two.active{grid-template-columns:1fr}
+  .panel-two .pane:first-child{border-right:none;border-bottom:1px solid var(--border)}
+  .ex-grid{grid-template-columns:1fr}
+  .r-stats{grid-template-columns:1fr 1fr}
+}
+@media(max-width:600px){
+  header{padding:0 18px;height:54px}
+  .brand-sub{display:none}
+  .tab-bar{padding:0 12px;gap:0}
+  .tab-btn{padding:12px 10px;font-size:.6rem}
+  .panel,.panel-two .pane{padding:20px}
+  .brand-name{font-size:1.6rem}
+}
+</style>
 </head>
-
 <body>
-  <!-- Custom cursor -->
-  <div id="cursor"></div>
-  <div id="cursor-ring"></div>
 
-  <div class="page">
+<div id="cur"></div>
+<div id="cur-r"></div>
 
-    <!-- Header -->
-    <header>
-      <div class="brand">
-        <div class="brand-name">VERITAS</div>
-        <div class="brand-sub">News Authenticity Engine · v2.0</div>
+<div class="shell">
+
+  <!-- HEADER -->
+  <header>
+    <div class="brand">
+      <div class="brand-name">VERITAS</div>
+      <div class="brand-sub">News Authenticity Engine · v3.0</div>
+    </div>
+    <div class="header-right">
+      <div class="status-pill"><span class="dot"></span> MODEL ACTIVE</div>
+      <div class="status-pill" style="gap:4px">
+        <span style="font-family:var(--font-m);font-size:.58rem;color:#444">ANN · TF-IDF · 98% ACC</span>
       </div>
-      <div class="header-meta">
-        <div class="status-dot"><span class="dot"></span> MODEL ACTIVE</div>
-        <div class="status-dot" style="gap:6px;margin-top:2px;">
-          <span style="font-family:var(--font-mono);font-size:.62rem;color:#555;">ANN · TF-IDF · 10K FEATURES</span>
+      <button class="hdr-btn" onclick="openSettings()">⚙ API URL</button>
+    </div>
+  </header>
+
+  <!-- TICKER -->
+  <div class="ticker-wrap" aria-hidden="true">
+    <div class="ticker">
+      <span>BINARY CLASSIFICATION</span><span>·</span>
+      <span>98% ACCURACY</span><span>·</span>
+      <span>45K TRAINING SAMPLES</span><span>·</span>
+      <span>BIGRAM TF-IDF</span><span>·</span>
+      <span>DEEP ANN 512→256→128</span><span>·</span>
+      <span>BATCHNORM + DROPOUT</span><span>·</span>
+      <span>BINARY CLASSIFICATION</span><span>·</span>
+      <span>98% ACCURACY</span><span>·</span>
+      <span>45K TRAINING SAMPLES</span><span>·</span>
+      <span>BIGRAM TF-IDF</span><span>·</span>
+      <span>DEEP ANN 512→256→128</span><span>·</span>
+      <span>BATCHNORM + DROPOUT</span><span>·</span>
+    </div>
+  </div>
+
+  <!-- TAB BAR -->
+  <div class="tab-bar">
+    <button class="tab-btn active" onclick="switchTab('analyze')">🔍 Analyze</button>
+    <button class="tab-btn" onclick="switchTab('url')">🌐 URL</button>
+    <button class="tab-btn" onclick="switchTab('batch')">📊 Batch</button>
+    <button class="tab-btn" onclick="switchTab('history')">📈 History</button>
+    <button class="tab-btn" onclick="switchTab('feedback')">💬 Feedback</button>
+  </div>
+
+  <!-- CONTENT -->
+  <div class="content">
+
+    <!-- ══ TAB: ANALYZE ════════════════════════════════════════════════════════ -->
+    <div id="tab-analyze" class="panel-two active">
+
+      <!-- LEFT: INPUT -->
+      <div class="pane">
+        <div class="sec-label">Input Article / Headline</div>
+        <div class="ta-wrap">
+          <textarea id="newsInput" maxlength="5000" rows="8"
+            placeholder="Paste any news headline or article text here…"
+            oninput="updateChar()"></textarea>
+          <div class="char-c" id="charCount">0 / 5000</div>
         </div>
-        <button onclick="openSettings()" title="Configure API URL" style="
-          background:none;border:1px solid #333;color:#888;
-          font-family:var(--font-mono);font-size:.65rem;padding:5px 10px;
-          border-radius:4px;cursor:pointer;margin-top:6px;letter-spacing:.05em;
-          transition:border-color .2s,color .2s;">
-          ⚙ API SETTINGS
-        </button>
-      </div>
-    </header>
+        <div class="actions">
+          <button class="btn-p" onclick="analyzeNews()"><span>ANALYSE NOW →</span></button>
+          <button class="btn-g" onclick="clearAnalyze()">CLEAR</button>
+        </div>
 
-    <!-- Settings Modal -->
-    <div id="settingsOverlay" onclick="closeSettings()" style="
-      display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);
-      z-index:10000;align-items:center;justify-content:center;">
-    </div>
-    <div id="settingsModal" style="
-      display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
-      background:#111;border:1px solid #2e2e2e;border-radius:8px;
-      padding:32px;z-index:10001;width:min(460px,90vw);">
-      <div style="font-family:var(--font-display);font-size:1.4rem;margin-bottom:4px;">API SETTINGS</div>
-      <div style="font-family:var(--font-mono);font-size:.7rem;color:#666;margin-bottom:20px;">
-        Configure the backend API URL for Vercel or external deployments.
-      </div>
-      <label style="font-family:var(--font-mono);font-size:.7rem;color:#888;display:block;margin-bottom:8px;">
-        API BASE URL
-      </label>
-      <input id="apiUrlInput" type="text" placeholder="https://your-api.replit.app (leave empty for same-origin)"
-        style="width:100%;background:#1a1a1a;border:1px solid #333;color:#f5f5f0;
-               font-family:var(--font-mono);font-size:.8rem;padding:10px 14px;
-               border-radius:4px;outline:none;box-sizing:border-box;margin-bottom:16px;" />
-      <div style="display:flex;gap:10px;justify-content:flex-end;">
-        <button onclick="closeSettings()" style="
-          background:none;border:1px solid #333;color:#888;padding:8px 18px;
-          border-radius:4px;font-family:var(--font-mono);font-size:.75rem;cursor:pointer;">
-          CANCEL
-        </button>
-        <button onclick="saveSettings()" style="
-          background:#f5f5f0;border:none;color:#0a0a0a;padding:8px 18px;
-          border-radius:4px;font-family:var(--font-mono);font-size:.75rem;
-          font-weight:700;cursor:pointer;">
-          SAVE
-        </button>
-      </div>
-    </div>
+        <div class="loader" id="loader">
+          <div class="loader-track"><div class="loader-bar"></div></div>
+          <div class="loader-txt">Running inference · please wait</div>
+        </div>
 
-    <!-- Hero -->
-    <section class="hero">
-      <h2>DETECT WHAT'S<br>REAL. INSTANTLY.</h2>
-      <p>Paste any headline or article. Our trained neural network classifies it in milliseconds with a confidence score.</p>
-    </section>
+        <div id="conf-alert"></div>
+        <div id="lang-alert"></div>
 
-    <!-- Ticker -->
-    <div class="ticker-wrap">
-      <div class="ticker">
-        <span>BINARY CLASSIFICATION</span><span>·</span>
-        <span>98% ACCURACY</span><span>·</span>
-        <span>45,000 TRAINING SAMPLES</span><span>·</span>
-        <span>BIGRAM TF-IDF</span><span>·</span>
-        <span>DEEP ANN 512→256→128</span><span>·</span>
-        <span>BATCHNORM + DROPOUT</span><span>·</span>
-        <span>BINARY CLASSIFICATION</span><span>·</span>
-        <span>·</span>
-        <span>98% ACCURACY</span><span>·</span>
-        <span>45,000 TRAINING SAMPLES</span><span>·</span>
-        <span>BIGRAM TF-IDF</span><span>·</span>
-        <span>DEEP ANN 512→256→128</span><span>·</span>
-        <span>BATCHNORM + DROPOUT</span><span>·</span>
-      </div>
-    </div>
+        <hr/>
 
-    <!-- Input -->
-    <section class="input-section">
-      <div class="input-label">Input Article / Headline</div>
-      <div class="textarea-wrap">
-        <textarea
-          id="newsInput"
-          rows="6"
-          maxlength="5000"
-          placeholder="Paste news headline or article content here…"
-          oninput="updateChar()"
-        ></textarea>
-        <div class="char-count" id="charCount">0 / 5000</div>
+        <div class="sec-label">Quick Examples</div>
+        <div class="ex-grid">
+          <div class="ex-item" onclick="useExample(0)">
+            <span class="ex-tag real">Likely Real</span>
+            <div class="ex-txt">NASA announces breakthrough in space exploration technology for 2026 Mars mission</div>
+          </div>
+          <div class="ex-item" onclick="useExample(1)">
+            <span class="ex-tag fake">Likely Fake</span>
+            <div class="ex-txt">Scientists confirm drinking bleach cures all diseases overnight</div>
+          </div>
+          <div class="ex-item" onclick="useExample(2)">
+            <span class="ex-tag real">Likely Real</span>
+            <div class="ex-txt">Federal Reserve announces interest rate decision to combat rising inflation</div>
+          </div>
+          <div class="ex-item" onclick="useExample(3)">
+            <span class="ex-tag fake">Likely Fake</span>
+            <div class="ex-txt">Secret government time machine discovered in abandoned warehouse</div>
+          </div>
+        </div>
       </div>
 
-      <div class="actions">
-        <button class="btn-primary" onclick="analyzeNews()">
-          <span>ANALYSE NOW →</span>
-        </button>
-        <button class="btn-ghost" onclick="clearAll()">CLEAR</button>
+      <!-- RIGHT: RESULT -->
+      <div class="pane" id="result-pane">
+        <div class="sec-label">Analysis Result</div>
+        <div id="result-box" style="color:var(--grey);font-family:var(--font-m);font-size:.7rem;padding-top:40px;text-align:center;opacity:.4">
+          Result will appear here after analysis
+        </div>
       </div>
-    </section>
-
-    <!-- Loader -->
-    <div id="loader">
-      <div class="loader-bar-wrap"><div class="loader-bar"></div></div>
-      <div class="loader-text">RUNNING INFERENCE · PLEASE WAIT</div>
     </div>
 
-    <!-- Result -->
-    <div id="result"></div>
+    <!-- ══ TAB: URL ════════════════════════════════════════════════════════════ -->
+    <div id="tab-url" class="panel-two">
 
-    <hr class="divider" />
+      <!-- LEFT: URL INPUT -->
+      <div class="pane">
+        <div class="sec-label">Article URL</div>
+        <input type="url" id="urlInput" placeholder="https://www.example.com/news-article…"/>
+        <div class="actions" style="margin-top:12px">
+          <button class="btn-p" onclick="analyzeUrl()"><span>FETCH & ANALYSE →</span></button>
+          <button class="btn-g" onclick="clearUrl()">CLEAR</button>
+        </div>
 
-    <!-- Examples -->
-    <section class="examples-section">
-      <div class="input-label">Quick Examples</div>
-      <div class="examples-grid">
-        <div class="example-item" onclick="useExample(0)">
-          <span class="ex-tag real">LIKELY REAL</span>
-          <span class="ex-text">NASA announces breakthrough in space exploration technology for 2026 Mars mission</span>
+        <div class="loader" id="url-loader">
+          <div class="loader-track"><div class="loader-bar"></div></div>
+          <div class="loader-txt" id="url-loader-txt">Fetching article…</div>
         </div>
-        <div class="example-item" onclick="useExample(1)">
-          <span class="ex-tag fake">LIKELY FAKE</span>
-          <span class="ex-text">Scientists confirm that drinking bleach cures all diseases overnight</span>
-        </div>
-        <div class="example-item" onclick="useExample(2)">
-          <span class="ex-tag real">LIKELY REAL</span>
-          <span class="ex-text">Federal Reserve announces interest rate hike to combat rising inflation</span>
-        </div>
-        <div class="example-item" onclick="useExample(3)">
-          <span class="ex-tag fake">LIKELY FAKE</span>
-          <span class="ex-text">Trump secretly built a time machine, anonymous sources claim</span>
+
+        <div id="url-source-badge"></div>
+        <div id="url-lang-alert"></div>
+        <div id="url-conf-alert"></div>
+
+        <div id="url-extracted" class="extracted-preview"></div>
+      </div>
+
+      <!-- RIGHT: URL RESULT -->
+      <div class="pane">
+        <div class="sec-label">Analysis Result</div>
+        <div id="url-result-box" style="color:var(--grey);font-family:var(--font-m);font-size:.7rem;padding-top:40px;text-align:center;opacity:.4">
+          Paste a URL and click Fetch & Analyse
         </div>
       </div>
-    </section>
+    </div>
 
-    <!-- Resources -->
-    <section class="resources-section">
-      <div class="input-label">Verify Further</div>
-      <div class="resources-list">
-        <a class="res-link" href="https://toolbox.google.com/factcheck" target="_blank">
-          GOOGLE FACT CHECK <span class="res-arrow">↗</span>
-        </a>
-        <a class="res-link" href="https://www.snopes.com" target="_blank">
-          SNOPES <span class="res-arrow">↗</span>
-        </a>
-        <a class="res-link" href="https://www.politifact.com" target="_blank">
-          POLITIFACT <span class="res-arrow">↗</span>
-        </a>
-        <a class="res-link" href="https://apnews.com" target="_blank">
-          AP NEWS <span class="res-arrow">↗</span>
-        </a>
+    <!-- ══ TAB: BATCH ══════════════════════════════════════════════════════════ -->
+    <div id="tab-batch" class="panel">
+      <div style="max-width:900px">
+        <div class="sec-label">Batch Analysis — Upload CSV</div>
+        <p style="font-family:var(--font-m);font-size:.68rem;color:var(--grey);margin-bottom:20px;line-height:1.7">
+          Upload a CSV file with a <strong style="color:var(--white)">text</strong> column.
+          Optional columns: <strong style="color:var(--white)">id</strong>, <strong style="color:var(--white)">title</strong>, <strong style="color:var(--white)">source</strong>.
+          Results are downloadable.
+        </p>
+
+        <div class="drop-zone" id="drop-zone" onclick="document.getElementById('batch-file').click()"
+          ondragover="e=>e.preventDefault()" ondrop="handleDrop(event)">
+          <div class="drop-icon">📄</div>
+          <div class="drop-title">Drop CSV here or click to browse</div>
+          <div class="drop-sub">Accepts .csv files · one article per row</div>
+        </div>
+        <input type="file" id="batch-file" accept=".csv" onchange="handleFileSelect(event)"/>
+
+        <div class="progress-wrap" id="progress-wrap">
+          <div class="progress-track"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div>
+          <div class="progress-txt" id="progress-txt">Processing…</div>
+        </div>
+
+        <div class="batch-summary" id="batch-summary">
+          <div class="b-stat"><div class="stat-k">Total</div><div class="stat-v" id="b-total">0</div></div>
+          <div class="b-stat"><div class="stat-k">Fake</div><div class="stat-v" id="b-fake" style="color:var(--fake)">0</div></div>
+          <div class="b-stat"><div class="stat-k">Real</div><div class="stat-v" id="b-real" style="color:var(--real)">0</div></div>
+          <div class="b-stat"><div class="stat-k">Avg Conf</div><div class="stat-v" id="b-conf">—</div></div>
+        </div>
+
+        <div class="batch-table-wrap" id="batch-table-wrap">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+            <div class="sec-label" style="margin:0">Results</div>
+            <button class="btn-g" onclick="downloadBatchResults()">⬇ Download CSV</button>
+          </div>
+          <div style="overflow-x:auto">
+            <table id="batch-table">
+              <thead><tr><th>#</th><th>Text</th><th>Verdict</th><th>Confidence</th><th>Prob (Real)</th></tr></thead>
+              <tbody id="batch-tbody"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
-    </section>
+    </div>
 
-    <!-- Footer -->
-    <footer>
-      <div class="footer-brand">VERITAS</div>
-      <div class="footer-meta">
-        ANN · TENSORFLOW · SCIKIT-LEARN<br>
-        TF-IDF 10K FEATURES · BIGRAMS · ADAM OPTIMISER
+    <!-- ══ TAB: HISTORY ════════════════════════════════════════════════════════ -->
+    <div id="tab-history" class="panel">
+      <div id="hist-empty" style="text-align:center;padding:80px 0;font-family:var(--font-m);font-size:.7rem;color:var(--grey);opacity:.5">
+        No analysis history yet — start analyzing articles
       </div>
-    </footer>
+      <div id="hist-content" style="display:none">
+        <div class="hist-summary" id="hist-summary">
+          <div class="b-stat"><div class="stat-k">Total</div><div class="stat-v" id="h-total">0</div></div>
+          <div class="b-stat"><div class="stat-k">Fake</div><div class="stat-v" id="h-fake" style="color:var(--fake)">0</div></div>
+          <div class="b-stat"><div class="stat-k">Real</div><div class="stat-v" id="h-real" style="color:var(--real)">0</div></div>
+          <div class="b-stat"><div class="stat-k">Avg Conf</div><div class="stat-v" id="h-avgconf">—</div></div>
+        </div>
 
-  </div><!-- /page -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px">
+          <div class="chart-area">
+            <div class="chart-title">Distribution</div>
+            <div id="dist-chart" style="display:flex;gap:16px;align-items:center">
+              <svg width="90" height="90" id="pie-svg" viewBox="0 0 36 36"></svg>
+              <div id="pie-legend"></div>
+            </div>
+          </div>
+          <div class="chart-area">
+            <div class="chart-title">Confidence Histogram</div>
+            <div id="conf-hist" class="mini-bars"></div>
+          </div>
+        </div>
 
-  <script>
-    /* ── CURSOR ─────────────────────────────────────────────── */
-    const cur  = document.getElementById('cursor');
-    const ring = document.getElementById('cursor-ring');
-    let mx = 0, my = 0, rx = 0, ry = 0;
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+          <div class="sec-label" style="margin:0;flex:1">Analysis Log</div>
+          <div style="display:flex;gap:10px">
+            <button class="btn-g" onclick="exportHistory()">⬇ Export CSV</button>
+            <button class="btn-g" onclick="clearHistory()">🗑 Clear</button>
+          </div>
+        </div>
+        <div style="overflow-x:auto">
+          <table id="hist-table">
+            <thead><tr><th>Time</th><th>Source</th><th>Verdict</th><th>Conf</th><th>Prob</th><th>Lang</th><th>Snippet</th></tr></thead>
+            <tbody id="hist-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
 
-    document.addEventListener('mousemove', e => {
-      mx = e.clientX; my = e.clientY;
-      cur.style.left  = mx + 'px';
-      cur.style.top   = my + 'px';
+    <!-- ══ TAB: FEEDBACK ══════════════════════════════════════════════════════ -->
+    <div id="tab-feedback" class="panel">
+      <div style="max-width:700px">
+        <div class="sec-label">Report Wrong Prediction</div>
+        <p style="font-family:var(--font-m);font-size:.68rem;color:var(--grey);margin-bottom:24px;line-height:1.7">
+          If the model got it wrong, report it here. Feedback is collected to improve future versions.
+        </p>
+
+        <div class="form-group">
+          <label class="form-label">Article text (paste what you analyzed)</label>
+          <textarea id="fb-text" rows="5" placeholder="Paste the article text here…"></textarea>
+        </div>
+        <div class="form-group" style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+          <div>
+            <label class="form-label">Model predicted</label>
+            <select id="fb-predicted">
+              <option value="FAKE">FAKE</option>
+              <option value="REAL">REAL</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label">Correct label</label>
+            <select id="fb-correct">
+              <option value="REAL">REAL</option>
+              <option value="FAKE">FAKE</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Notes (optional)</label>
+          <input type="text" id="fb-note" placeholder="Any additional context…"/>
+        </div>
+        <button class="btn-p" onclick="submitFeedback()"><span>SUBMIT FEEDBACK →</span></button>
+        <div id="fb-alert" style="margin-top:14px"></div>
+
+        <div class="fb-list" id="fb-list" style="display:none">
+          <hr/>
+          <div class="sec-label">Submitted This Session</div>
+          <div id="fb-items"></div>
+          <button class="btn-g" style="margin-top:12px" onclick="exportFeedback()">⬇ Export CSV</button>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /content -->
+</div><!-- /shell -->
+
+<!-- SETTINGS MODAL -->
+<div class="overlay" id="overlay" onclick="closeSettings()"></div>
+<div class="modal" id="settings-modal">
+  <div class="modal-title">API SETTINGS</div>
+  <div class="modal-sub">Configure the backend API URL for Vercel or external deployments.</div>
+  <label class="modal-label">API Base URL</label>
+  <input type="url" class="modal-input" id="api-url-input"
+    placeholder="https://your-api.replit.app (leave empty for same-origin)"/>
+  <div class="modal-sub" style="margin-top:8px">
+    Confidence alert threshold: <strong id="thresh-display">70%</strong>
+  </div>
+  <input type="range" id="thresh-slider" min="50" max="90" value="70" step="5"
+    style="width:100%;margin:8px 0 16px;accent-color:var(--white)"
+    oninput="document.getElementById('thresh-display').textContent=this.value+'%'"/>
+  <div class="modal-actions">
+    <button class="btn-g" onclick="closeSettings()">Cancel</button>
+    <button class="btn-p" onclick="saveSettings()"><span>SAVE</span></button>
+  </div>
+</div>
+
+<script>
+/* ── STATE ──────────────────────────────────────────────────────────────────── */
+let history = [];
+let feedback = [];
+let batchData = [];
+let confThreshold = parseInt(localStorage.getItem('v_thresh') || '70');
+
+const EXAMPLES = [
+  "NASA announces breakthrough in space exploration technology for 2026 Mars mission",
+  "Scientists confirm drinking bleach cures all diseases overnight",
+  "Federal Reserve announces interest rate decision to combat rising inflation",
+  "Secret government time machine discovered in abandoned warehouse",
+];
+
+/* ── CURSOR ─────────────────────────────────────────────────────────────────── */
+const cur = document.getElementById('cur');
+const curR = document.getElementById('cur-r');
+document.addEventListener('mousemove', e => {
+  cur.style.left = e.clientX + 'px'; cur.style.top = e.clientY + 'px';
+  curR.style.left = e.clientX + 'px'; curR.style.top = e.clientY + 'px';
+});
+document.querySelectorAll('button,a,.ex-item,.drop-zone').forEach(el => {
+  el.addEventListener('mouseenter', () => { cur.style.width='18px';cur.style.height='18px' });
+  el.addEventListener('mouseleave', () => { cur.style.width='10px';cur.style.height='10px' });
+});
+
+/* ── TABS ───────────────────────────────────────────────────────────────────── */
+function switchTab(name) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.panel,.panel-two').forEach(p => p.classList.remove('active'));
+  event.currentTarget.classList.add('active');
+  document.getElementById('tab-' + name).classList.add('active');
+  if (name === 'history') renderHistory();
+}
+
+/* ── API BASE ───────────────────────────────────────────────────────────────── */
+function apiBase() {
+  return (localStorage.getItem('v_api_url') || '').replace(/\/$/, '');
+}
+
+/* ── HELPERS ────────────────────────────────────────────────────────────────── */
+function getApiKey() { return localStorage.getItem('v_api_key') || ''; }
+
+function showLoader(id, show) {
+  document.getElementById(id).style.display = show ? 'block' : 'none';
+}
+
+function showAlert(id, type, msg) {
+  document.getElementById(id).innerHTML = msg
+    ? `<div class="alert alert-${type}">${msg}</div>` : '';
+}
+
+function updateChar() {
+  const v = document.getElementById('newsInput').value.length;
+  document.getElementById('charCount').textContent = v + ' / 5000';
+}
+
+function useExample(i) {
+  document.getElementById('newsInput').value = EXAMPLES[i];
+  updateChar();
+  analyzeNews();
+}
+
+function clearAnalyze() {
+  document.getElementById('newsInput').value = '';
+  updateChar();
+  document.getElementById('result-box').innerHTML =
+    '<span style="color:var(--grey);font-family:var(--font-m);font-size:.7rem;opacity:.4">Result will appear here after analysis</span>';
+  showAlert('conf-alert', '', '');
+  showAlert('lang-alert', '', '');
+}
+
+function clearUrl() {
+  document.getElementById('urlInput').value = '';
+  document.getElementById('url-extracted').style.display = 'none';
+  document.getElementById('url-source-badge').innerHTML = '';
+  document.getElementById('url-result-box').innerHTML =
+    '<span style="color:var(--grey);font-family:var(--font-m);font-size:.7rem;opacity:.4">Paste a URL and click Fetch & Analyse</span>';
+  showAlert('url-lang-alert', '', '');
+  showAlert('url-conf-alert', '', '');
+}
+
+/* ── RENDER RESULT ──────────────────────────────────────────────────────────── */
+function renderResult(data, containerId) {
+  const { label, confidence, probability, top_words } = data;
+  const isReal = label === 'REAL';
+  const cls = isReal ? 'real' : 'fake';
+  const icon = isReal ? '✓' : '✕';
+  const confPct = parseFloat(confidence);
+  const probVal = parseFloat(probability);
+
+  let wordsHtml = '';
+  if (top_words && top_words.length) {
+    const maxW = Math.max(...top_words.map(w => w.weight));
+    wordsHtml = `
+      <div style="padding:16px 22px;border-top:1px solid var(--border)">
+        <div class="stat-k" style="margin-bottom:10px">Top Influencing Words</div>
+        <div class="chip-wrap">
+          ${top_words.map(w => {
+            const alpha = 0.15 + 0.6 * (w.weight / (maxW || 1));
+            return `<span class="chip" style="background:rgba(245,245,240,${alpha.toFixed(2)})">${w.word}</span>`;
+          }).join('')}
+        </div>
+      </div>`;
+  }
+
+  document.getElementById(containerId).innerHTML = `
+    <div class="r-card">
+      <div class="r-header is-${cls}">
+        <div class="r-verdict">
+          <div class="r-icon">${icon}</div>
+          <div class="r-label ${cls}">${label} NEWS</div>
+        </div>
+        <div>
+          <div class="r-conf-num" id="conf-num-${containerId}">0%</div>
+          <div class="r-conf-lbl">Confidence Score</div>
+        </div>
+      </div>
+      <div class="r-gauge">
+        <div class="gauge-track">
+          <div class="gauge-fill ${cls}" id="gauge-${containerId}"></div>
+        </div>
+        <div class="gauge-meta"><span>0%</span><span id="conf-mid-${containerId}">—</span><span>100%</span></div>
+      </div>
+      <div class="r-stats">
+        <div class="r-stat"><div class="stat-k">Verdict</div><div class="stat-v" style="color:var(--${cls})">${label}</div></div>
+        <div class="r-stat"><div class="stat-k">Confidence</div><div class="stat-v" id="conf-stat-${containerId}">0%</div></div>
+        <div class="r-stat"><div class="stat-k">Raw Prob (Real)</div><div class="stat-v">${probVal.toFixed(4)}</div></div>
+      </div>
+      ${wordsHtml}
+    </div>`;
+
+  setTimeout(() => {
+    document.getElementById(`gauge-${containerId}`).style.width = confPct + '%';
+  }, 60);
+  animCounter(`conf-num-${containerId}`, 0, confPct, 900, v => v.toFixed(1) + '%');
+  animCounter(`conf-stat-${containerId}`, 0, confPct, 900, v => v.toFixed(1) + '%');
+  if (document.getElementById(`conf-mid-${containerId}`))
+    setTimeout(() => { document.getElementById(`conf-mid-${containerId}`).textContent = confPct.toFixed(1) + '%'; }, 900);
+}
+
+function animCounter(id, from, to, dur, fmt) {
+  const el = document.getElementById(id); if (!el) return;
+  const start = performance.now();
+  (function step(now) {
+    const p = Math.min((now - start) / dur, 1);
+    const e = 1 - Math.pow(1 - p, 3);
+    el.textContent = fmt(from + (to - from) * e);
+    if (p < 1) requestAnimationFrame(step);
+  })(start);
+}
+
+/* ── ANALYZE TEXT ───────────────────────────────────────────────────────────── */
+async function analyzeNews() {
+  const text = document.getElementById('newsInput').value.trim();
+  if (!text) { shakeEl('newsInput'); return; }
+  showLoader('loader', true);
+  showAlert('conf-alert', '', '');
+  showAlert('lang-alert', '', '');
+  try {
+    const res = await fetch(apiBase() + '/predict', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-API-Key': getApiKey() },
+      body: JSON.stringify({ text }),
     });
+    if (!res.ok) throw new Error('API error ' + res.status);
+    const data = await res.json();
+    renderResult(data, 'result-box');
+    if (data.confidence < confThreshold)
+      showAlert('conf-alert', 'warn',
+        `⚠ Low confidence (${data.confidence}%). The model is uncertain — treat this with caution.`);
+    addHistory({ source: 'text', label: data.label, confidence: data.confidence,
+      probability: data.probability, snippet: text.slice(0, 100), lang: 'en' });
+  } catch(err) {
+    document.getElementById('result-box').innerHTML =
+      `<div class="alert alert-warn">⚠ ${err.message} — check that the API is running.</div>`;
+  } finally { showLoader('loader', false); }
+}
 
-    (function animRing() {
-      rx += (mx - rx) * .12;
-      ry += (my - ry) * .12;
-      ring.style.left = rx + 'px';
-      ring.style.top  = ry + 'px';
-      requestAnimationFrame(animRing);
-    })();
-
-    document.querySelectorAll('button, .example-item, .res-link, textarea').forEach(el => {
-      el.addEventListener('mouseenter', () => {
-        cur.style.width  = '18px';
-        cur.style.height = '18px';
-      });
-      el.addEventListener('mouseleave', () => {
-        cur.style.width  = '10px';
-        cur.style.height = '10px';
-      });
+/* ── ANALYZE URL ────────────────────────────────────────────────────────────── */
+async function analyzeUrl() {
+  const url = document.getElementById('urlInput').value.trim();
+  if (!url) { shakeEl('urlInput'); return; }
+  document.getElementById('url-source-badge').innerHTML = '';
+  document.getElementById('url-extracted').style.display = 'none';
+  showAlert('url-lang-alert', '', '');
+  showAlert('url-conf-alert', '', '');
+  showLoader('url-loader', true);
+  document.getElementById('url-loader-txt').textContent = 'Fetching article…';
+  try {
+    const r1 = await fetch(apiBase() + '/fetch-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
     });
+    const d1 = await r1.json();
+    if (d1.error) throw new Error(d1.error);
 
-    /* ── CHAR COUNT ─────────────────────────────────────────── */
-    function updateChar() {
-      const v = document.getElementById('newsInput').value.length;
-      document.getElementById('charCount').textContent = v + ' / 5000';
+    // Source badge
+    const sbMap = { credible: ['✅', 'Credible source'], unreliable: ['🚨', 'Unreliable source'], unknown: ['ℹ', 'Unknown source'] };
+    const [sbIcon, sbLabel] = sbMap[d1.source_status] || ['ℹ', 'Unknown'];
+    document.getElementById('url-source-badge').innerHTML =
+      `<span class="source-badge ${d1.source_status}">${sbIcon} ${d1.domain} — ${sbLabel}</span>`;
+
+    // Preview
+    const prev = document.getElementById('url-extracted');
+    prev.textContent = d1.text.slice(0, 800) + (d1.text.length > 800 ? '…' : '');
+    prev.style.display = 'block';
+
+    // Predict
+    document.getElementById('url-loader-txt').textContent = 'Running inference…';
+    const r2 = await fetch(apiBase() + '/predict', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-API-Key': getApiKey() },
+      body: JSON.stringify({ text: d1.text }),
+    });
+    const d2 = await r2.json();
+    renderResult(d2, 'url-result-box');
+    if (d2.confidence < confThreshold)
+      showAlert('url-conf-alert', 'warn',
+        `⚠ Low confidence (${d2.confidence}%). Treat this prediction with caution.`);
+    addHistory({ source: d1.domain || 'url', label: d2.label, confidence: d2.confidence,
+      probability: d2.probability, snippet: d1.text.slice(0, 100), lang: '—' });
+  } catch(err) {
+    document.getElementById('url-result-box').innerHTML =
+      `<div class="alert alert-warn">⚠ ${err.message}</div>`;
+  } finally { showLoader('url-loader', false); }
+}
+
+/* ── BATCH ──────────────────────────────────────────────────────────────────── */
+function handleDrop(e) {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file) processBatchFile(file);
+}
+function handleFileSelect(e) {
+  const file = e.target.files[0];
+  if (file) processBatchFile(file);
+}
+function parseCSV(text) {
+  const lines = text.trim().split('\n');
+  const headers = lines[0].split(',').map(h => h.replace(/^"|"$/g,'').trim().toLowerCase());
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const vals = lines[i].match(/(".*?"|[^,]+)/g) || [];
+    const obj = {};
+    headers.forEach((h, j) => { obj[h] = (vals[j] || '').replace(/^"|"$/g,'').trim(); });
+    rows.push(obj);
+  }
+  return { headers, rows };
+}
+async function processBatchFile(file) {
+  const text = await file.text();
+  const { headers, rows } = parseCSV(text);
+  if (!headers.includes('text')) {
+    alert('CSV must have a column named "text"'); return;
+  }
+  const pw = document.getElementById('progress-wrap');
+  pw.style.display = 'block';
+  const pf = document.getElementById('progress-fill');
+  const pt = document.getElementById('progress-txt');
+  document.getElementById('batch-table-wrap').style.display = 'none';
+  document.getElementById('batch-summary').style.display = 'none';
+  batchData = [];
+  const tbody = document.getElementById('batch-tbody');
+  tbody.innerHTML = '';
+
+  for (let i = 0; i < rows.length; i++) {
+    pt.textContent = `Analyzing ${i + 1} / ${rows.length}…`;
+    pf.style.width = ((i + 1) / rows.length * 100) + '%';
+    const row = rows[i];
+    try {
+      const r = await fetch(apiBase() + '/predict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-API-Key': getApiKey() },
+        body: JSON.stringify({ text: row.text }),
+      });
+      const d = await r.json();
+      const result = { ...row, label: d.label, confidence: d.confidence, probability: d.probability };
+      batchData.push(result);
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${i+1}</td>
+        <td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${row.text.slice(0,80)}…</td>
+        <td><span class="badge-${d.label.toLowerCase()}">${d.label}</span></td>
+        <td>${d.confidence}%</td>
+        <td>${d.probability}</td>`;
+      tbody.appendChild(tr);
+    } catch {
+      batchData.push({ ...row, label: 'ERROR', confidence: 0, probability: 0 });
     }
+    await new Promise(r => setTimeout(r, 0));
+  }
 
-    /* ── EXAMPLES ───────────────────────────────────────────── */
-    const EXAMPLES = [
-      "NASA announces breakthrough in space exploration technology for 2026 Mars mission",
-      "Scientists confirm that drinking bleach cures all diseases overnight",
-      "Federal Reserve announces interest rate hike to combat rising inflation",
-      "Trump secretly built a time machine, anonymous sources claim"
-    ];
+  pt.textContent = `Done — ${rows.length} articles analyzed`;
+  const fake = batchData.filter(r => r.label === 'FAKE').length;
+  const real = batchData.filter(r => r.label === 'REAL').length;
+  const avgConf = batchData.reduce((a,r) => a + (r.confidence||0), 0) / batchData.length;
+  document.getElementById('b-total').textContent = batchData.length;
+  document.getElementById('b-fake').textContent = fake;
+  document.getElementById('b-real').textContent = real;
+  document.getElementById('b-conf').textContent = avgConf.toFixed(1) + '%';
+  document.getElementById('batch-summary').style.display = 'grid';
+  document.getElementById('batch-table-wrap').style.display = 'block';
+  batchData.forEach(r => addHistory({ source: 'batch', label: r.label, confidence: r.confidence,
+    probability: r.probability, snippet: (r.text||'').slice(0,80), lang: '—' }));
+}
 
-    function useExample(i) {
-      document.getElementById('newsInput').value = EXAMPLES[i];
-      updateChar();
-      analyzeNews();
-    }
+function downloadBatchResults() {
+  if (!batchData.length) return;
+  const keys = Object.keys(batchData[0]);
+  const csv = [keys.join(','), ...batchData.map(r => keys.map(k => `"${String(r[k]||'').replace(/"/g,'""')}"`).join(','))].join('\n');
+  dlFile(csv, 'veritas_batch.csv', 'text/csv');
+}
 
-    /* ── CLEAR ──────────────────────────────────────────────── */
-    function clearAll() {
-      document.getElementById('newsInput').value = '';
-      updateChar();
-      document.getElementById('result').style.display = 'none';
-      document.getElementById('result').innerHTML = '';
-    }
+/* ── HISTORY ────────────────────────────────────────────────────────────────── */
+function addHistory(entry) {
+  history.unshift({ time: new Date().toLocaleString(), ...entry });
+  if (history.length > 200) history = history.slice(0, 200);
+}
 
-    /* ── ANALYSE ─────────────────────────────────────────────── */
-    async function analyzeNews() {
-      const text = document.getElementById('newsInput').value.trim();
-      if (!text) {
-        shakeTextarea();
-        return;
-      }
+function renderHistory() {
+  if (!history.length) {
+    document.getElementById('hist-empty').style.display = 'block';
+    document.getElementById('hist-content').style.display = 'none';
+    return;
+  }
+  document.getElementById('hist-empty').style.display = 'none';
+  document.getElementById('hist-content').style.display = 'block';
 
-      const loader = document.getElementById('loader');
-      const result = document.getElementById('result');
+  const fake = history.filter(h => h.label === 'FAKE').length;
+  const real = history.filter(h => h.label === 'REAL').length;
+  const avgConf = history.reduce((a, h) => a + (h.confidence||0), 0) / history.length;
+  document.getElementById('h-total').textContent = history.length;
+  document.getElementById('h-fake').textContent = fake;
+  document.getElementById('h-real').textContent = real;
+  document.getElementById('h-avgconf').textContent = avgConf.toFixed(1) + '%';
 
-      loader.style.display = 'flex';
-      result.style.display = 'none';
-      result.innerHTML = '';
+  // Pie SVG
+  const total = history.length;
+  const fakeAngle = (fake / total) * 360;
+  const rAngle = (real / total) * 360;
+  function polarToXY(angle, r) {
+    const rad = (angle - 90) * Math.PI / 180;
+    return { x: 18 + r * Math.cos(rad), y: 18 + r * Math.sin(rad) };
+  }
+  function svgArc(startAngle, endAngle, r, color) {
+    if (endAngle - startAngle >= 360) endAngle = 359.99;
+    const s = polarToXY(startAngle, r);
+    const e = polarToXY(endAngle, r);
+    const large = endAngle - startAngle > 180 ? 1 : 0;
+    return `<path d="M 18 18 L ${s.x} ${s.y} A ${r} ${r} 0 ${large} 1 ${e.x} ${e.y} Z" fill="${color}"/>`;
+  }
+  document.getElementById('pie-svg').innerHTML = [
+    svgArc(0, fakeAngle, 16, 'rgba(231,160,160,.7)'),
+    svgArc(fakeAngle, 360, 16, 'rgba(110,231,160,.7)'),
+  ].join('');
+  document.getElementById('pie-legend').innerHTML = `
+    <div style="font-family:var(--font-m);font-size:.62rem;display:flex;flex-direction:column;gap:6px">
+      <div style="display:flex;align-items:center;gap:8px"><span style="width:10px;height:10px;background:rgba(231,160,160,.7);border-radius:50%;display:inline-block"></span> FAKE (${fake})</div>
+      <div style="display:flex;align-items:center;gap:8px"><span style="width:10px;height:10px;background:rgba(110,231,160,.7);border-radius:50%;display:inline-block"></span> REAL (${real})</div>
+    </div>`;
 
-      try {
-        const apiBase = localStorage.getItem('veritas_api_url') || '';
-        const res  = await fetch(apiBase + '/predict', {
-          method:  'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body:    JSON.stringify({ text })
-        });
+  // Confidence histogram (10 bins)
+  const bins = Array(10).fill(0);
+  history.forEach(h => { const i = Math.min(9, Math.floor((h.confidence||0) / 10)); bins[i]++; });
+  const maxBin = Math.max(...bins, 1);
+  document.getElementById('conf-hist').innerHTML = bins.map((b, i) => {
+    const pct = (b / maxBin * 100).toFixed(0);
+    const col = i >= 7 ? 'rgba(110,231,160,.6)' : 'rgba(231,160,160,.5)';
+    return `<div class="mini-bar" style="height:${pct}%;background:${col}" title="${i*10}-${i*10+9}%: ${b}"></div>`;
+  }).join('');
 
-        if (!res.ok) throw new Error('API error ' + res.status);
-        const data = await res.json();
-        renderResult(data);
-      } catch (err) {
-        renderError(err.message);
-      } finally {
-        loader.style.display = 'none';
-      }
-    }
+  // Table
+  const tbody = document.getElementById('hist-tbody');
+  tbody.innerHTML = history.map(h => `
+    <tr>
+      <td style="white-space:nowrap;font-size:.68rem">${h.time}</td>
+      <td>${h.source||'—'}</td>
+      <td><span class="badge-${(h.label||'').toLowerCase()}">${h.label||'—'}</span></td>
+      <td>${(h.confidence||0).toFixed(1)}%</td>
+      <td>${(h.probability||0).toFixed(4)}</td>
+      <td>${h.lang||'—'}</td>
+      <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--grey)">${h.snippet||'—'}</td>
+    </tr>`).join('');
+}
 
-    /* ── RENDER RESULT ──────────────────────────────────────── */
-    function renderResult({ label, confidence, probability }) {
-      const isReal   = label === 'REAL';
-      const cls      = isReal ? 'real' : 'fake';
-      const icon     = isReal ? '✓' : '✕';
-      const confPct  = typeof confidence === 'number' ? confidence : parseFloat(confidence);
-      const probVal  = typeof probability === 'number' ? probability : parseFloat(probability);
+function clearHistory() {
+  if (!confirm('Clear all history?')) return;
+  history = [];
+  renderHistory();
+}
 
-      const resultEl = document.getElementById('result');
-      resultEl.innerHTML = `
-        <div class="result-card">
-          <div class="result-header is-${cls}">
-            <div class="result-verdict">
-              <div class="verdict-icon">${icon}</div>
-              <div class="verdict-label ${cls}">${label} NEWS</div>
-            </div>
-            <div class="result-conf">
-              <div class="conf-number" id="animConf">0%</div>
-              <div class="conf-label">Confidence Score</div>
-            </div>
-          </div>
+function exportHistory() {
+  const keys = ['time','source','label','confidence','probability','lang','snippet'];
+  const csv = [keys.join(','), ...history.map(h => keys.map(k => `"${String(h[k]||'').replace(/"/g,'""')}"`).join(','))].join('\n');
+  dlFile(csv, 'veritas_history.csv', 'text/csv');
+}
 
-          <div class="gauge-row">
-            <div class="gauge-track">
-              <div class="gauge-fill ${cls}" id="gaugeFill"></div>
-            </div>
-            <div class="gauge-meta">
-              <span>0%</span>
-              <span id="gaugeMid">${confPct.toFixed(1)}%</span>
-              <span>100%</span>
-            </div>
-          </div>
+/* ── FEEDBACK ───────────────────────────────────────────────────────────────── */
+function submitFeedback() {
+  const text = document.getElementById('fb-text').value.trim();
+  if (!text) { showAlert('fb-alert', 'warn', '⚠ Please paste the article text.'); return; }
+  const predicted = document.getElementById('fb-predicted').value;
+  const correct = document.getElementById('fb-correct').value;
+  if (predicted === correct) {
+    showAlert('fb-alert', 'good', '✅ The model prediction was correct — no correction needed.');
+    return;
+  }
+  feedback.push({
+    time: new Date().toLocaleString(),
+    snippet: text.slice(0, 200),
+    model_predicted: predicted,
+    correct_label: correct,
+    note: document.getElementById('fb-note').value,
+  });
+  showAlert('fb-alert', 'good', '✅ Thank you! Your feedback has been recorded.');
+  document.getElementById('fb-text').value = '';
+  document.getElementById('fb-note').value = '';
+  renderFeedback();
+}
 
-          <div class="stats-row">
-            <div class="stat">
-              <div class="stat-k">Verdict</div>
-              <div class="stat-v">${label}</div>
-            </div>
-            <div class="stat">
-              <div class="stat-k">Confidence</div>
-              <div class="stat-v" id="statConf">—</div>
-            </div>
-            <div class="stat">
-              <div class="stat-k">Raw Prob (Real)</div>
-              <div class="stat-v">${probVal.toFixed(3)}</div>
-            </div>
-          </div>
-        </div>
-      `;
+function renderFeedback() {
+  if (!feedback.length) return;
+  document.getElementById('fb-list').style.display = 'block';
+  document.getElementById('fb-items').innerHTML = feedback.map(f => `
+    <div class="fb-item">
+      <div class="fb-meta">${f.time} · Model said <strong>${f.model_predicted}</strong> → Correct: <strong>${f.correct_label}</strong></div>
+      <div class="fb-text">${f.snippet}${f.note ? `<br><em style="color:#666">${f.note}</em>` : ''}</div>
+    </div>`).join('');
+}
 
-      resultEl.style.display = 'block';
+function exportFeedback() {
+  const keys = ['time','snippet','model_predicted','correct_label','note'];
+  const csv = [keys.join(','), ...feedback.map(f => keys.map(k => `"${String(f[k]||'').replace(/"/g,'""')}"`).join(','))].join('\n');
+  dlFile(csv, 'veritas_feedback.csv', 'text/csv');
+}
 
-      /* Animate gauge */
-      setTimeout(() => {
-        document.getElementById('gaugeFill').style.width = confPct + '%';
-      }, 80);
+/* ── SETTINGS ───────────────────────────────────────────────────────────────── */
+function openSettings() {
+  document.getElementById('api-url-input').value = localStorage.getItem('v_api_url') || '';
+  document.getElementById('thresh-slider').value = confThreshold;
+  document.getElementById('thresh-display').textContent = confThreshold + '%';
+  document.getElementById('overlay').style.display = 'block';
+  document.getElementById('settings-modal').style.display = 'block';
+}
+function closeSettings() {
+  document.getElementById('overlay').style.display = 'none';
+  document.getElementById('settings-modal').style.display = 'none';
+}
+function saveSettings() {
+  const url = document.getElementById('api-url-input').value.trim().replace(/\/$/, '');
+  if (url) localStorage.setItem('v_api_url', url);
+  else localStorage.removeItem('v_api_url');
+  confThreshold = parseInt(document.getElementById('thresh-slider').value);
+  localStorage.setItem('v_thresh', confThreshold);
+  closeSettings();
+}
 
-      /* Animate confidence counter */
-      animateCounter('animConf', 0, confPct, 900, v => v.toFixed(1) + '%');
-      animateCounter('statConf', 0, confPct, 900, v => v.toFixed(1) + '%');
-    }
+/* ── UTILS ──────────────────────────────────────────────────────────────────── */
+function shakeEl(id) {
+  const el = document.getElementById(id);
+  el.style.borderColor = '#e7a0a0';
+  el.style.animation = 'none';
+  setTimeout(() => { el.style.animation = 'shakeX .4s ease'; el.style.borderColor = ''; }, 10);
+}
 
-    /* ── COUNTER ANIMATION ──────────────────────────────────── */
-    function animateCounter(id, from, to, duration, fmt) {
-      const el    = document.getElementById(id);
-      if (!el) return;
-      const start = performance.now();
-      function step(now) {
-        const p = Math.min((now - start) / duration, 1);
-        const ease = 1 - Math.pow(1 - p, 3);
-        el.textContent = fmt(from + (to - from) * ease);
-        if (p < 1) requestAnimationFrame(step);
-      }
-      requestAnimationFrame(step);
-    }
+function dlFile(content, name, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], { type }));
+  a.download = name; a.click();
+}
 
-    /* ── RENDER ERROR ───────────────────────────────────────── */
-    function renderError(msg) {
-      const resultEl = document.getElementById('result');
-      resultEl.innerHTML = `
-        <div class="result-card" style="border-color:#555;">
-          <div class="result-header" style="background:rgba(255,255,255,.02);">
-            <div class="result-verdict">
-              <div class="verdict-icon">⚠</div>
-              <div class="verdict-label" style="color:#888;font-size:1.8rem;">API UNAVAILABLE</div>
-            </div>
-          </div>
-          <div class="stat" style="padding:24px 32px;">
-            <div class="stat-k">Details</div>
-            <div style="font-family:var(--font-mono);font-size:.75rem;color:var(--grey);margin-top:6px;">${msg}</div>
-            <div style="font-family:var(--font-mono);font-size:.7rem;color:#555;margin-top:12px;">
-              Make sure <code style="color:#888;">api.py</code> is running on <code style="color:#888;">localhost:8000</code><br>
-              Run: <code style="color:#888;">uvicorn api:app --reload</code>
-            </div>
-          </div>
-        </div>
-      `;
-      resultEl.style.display = 'block';
-    }
-
-    /* ── SHAKE TEXTAREA ─────────────────────────────────────── */
-    function shakeTextarea() {
-      const ta = document.getElementById('newsInput');
-      ta.style.borderColor = '#e7a0a0';
-      ta.style.animation   = 'none';
-      setTimeout(() => {
-        ta.style.animation   = 'shakeX .4s ease';
-        ta.style.borderColor = '';
-      }, 10);
-    }
-
-    /* ── API SETTINGS MODAL ─────────────────────────────────── */
-    function openSettings() {
-      const saved = localStorage.getItem('veritas_api_url') || '';
-      document.getElementById('apiUrlInput').value = saved;
-      document.getElementById('settingsOverlay').style.display = 'block';
-      document.getElementById('settingsModal').style.display   = 'block';
-    }
-    function closeSettings() {
-      document.getElementById('settingsOverlay').style.display = 'none';
-      document.getElementById('settingsModal').style.display   = 'none';
-    }
-    function saveSettings() {
-      const url = document.getElementById('apiUrlInput').value.trim().replace(/\/$/, '');
-      if (url) {
-        localStorage.setItem('veritas_api_url', url);
-      } else {
-        localStorage.removeItem('veritas_api_url');
-      }
-      closeSettings();
-    }
-
-    /* inject shakeX keyframe dynamically */
-    const styleEl = document.createElement('style');
-    styleEl.textContent = `
-      @keyframes shakeX {
-        0%,100%{transform:translateX(0)}
-        20%{transform:translateX(-8px)}
-        40%{transform:translateX(8px)}
-        60%{transform:translateX(-5px)}
-        80%{transform:translateX(5px)}
-      }
-    `;
-    document.head.appendChild(styleEl);
-  </script>
+/* inject shakeX */
+const s = document.createElement('style');
+s.textContent = `@keyframes shakeX{0%,100%{transform:translateX(0)}20%{transform:translateX(-8px)}40%{transform:translateX(8px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}}`;
+document.head.appendChild(s);
+</script>
 </body>
 </html>
