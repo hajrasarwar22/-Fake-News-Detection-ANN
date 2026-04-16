@@ -640,8 +640,50 @@
         <div class="status-dot" style="gap:6px;margin-top:2px;">
           <span style="font-family:var(--font-mono);font-size:.62rem;color:#555;">ANN · TF-IDF · 10K FEATURES</span>
         </div>
+        <button onclick="openSettings()" title="Configure API URL" style="
+          background:none;border:1px solid #333;color:#888;
+          font-family:var(--font-mono);font-size:.65rem;padding:5px 10px;
+          border-radius:4px;cursor:pointer;margin-top:6px;letter-spacing:.05em;
+          transition:border-color .2s,color .2s;">
+          ⚙ API SETTINGS
+        </button>
       </div>
     </header>
+
+    <!-- Settings Modal -->
+    <div id="settingsOverlay" onclick="closeSettings()" style="
+      display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);
+      z-index:10000;align-items:center;justify-content:center;">
+    </div>
+    <div id="settingsModal" style="
+      display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
+      background:#111;border:1px solid #2e2e2e;border-radius:8px;
+      padding:32px;z-index:10001;width:min(460px,90vw);">
+      <div style="font-family:var(--font-display);font-size:1.4rem;margin-bottom:4px;">API SETTINGS</div>
+      <div style="font-family:var(--font-mono);font-size:.7rem;color:#666;margin-bottom:20px;">
+        Configure the backend API URL for Vercel or external deployments.
+      </div>
+      <label style="font-family:var(--font-mono);font-size:.7rem;color:#888;display:block;margin-bottom:8px;">
+        API BASE URL
+      </label>
+      <input id="apiUrlInput" type="text" placeholder="https://your-api.replit.app (leave empty for same-origin)"
+        style="width:100%;background:#1a1a1a;border:1px solid #333;color:#f5f5f0;
+               font-family:var(--font-mono);font-size:.8rem;padding:10px 14px;
+               border-radius:4px;outline:none;box-sizing:border-box;margin-bottom:16px;" />
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button onclick="closeSettings()" style="
+          background:none;border:1px solid #333;color:#888;padding:8px 18px;
+          border-radius:4px;font-family:var(--font-mono);font-size:.75rem;cursor:pointer;">
+          CANCEL
+        </button>
+        <button onclick="saveSettings()" style="
+          background:#f5f5f0;border:none;color:#0a0a0a;padding:8px 18px;
+          border-radius:4px;font-family:var(--font-mono);font-size:.75rem;
+          font-weight:700;cursor:pointer;">
+          SAVE
+        </button>
+      </div>
+    </div>
 
     <!-- Hero -->
     <section class="hero">
@@ -829,7 +871,8 @@
       result.innerHTML = '';
 
       try {
-        const res  = await fetch('/predict', {
+        const apiBase = localStorage.getItem('veritas_api_url') || '';
+        const res  = await fetch(apiBase + '/predict', {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
           body:    JSON.stringify({ text })
@@ -954,6 +997,27 @@
         ta.style.animation   = 'shakeX .4s ease';
         ta.style.borderColor = '';
       }, 10);
+    }
+
+    /* ── API SETTINGS MODAL ─────────────────────────────────── */
+    function openSettings() {
+      const saved = localStorage.getItem('veritas_api_url') || '';
+      document.getElementById('apiUrlInput').value = saved;
+      document.getElementById('settingsOverlay').style.display = 'block';
+      document.getElementById('settingsModal').style.display   = 'block';
+    }
+    function closeSettings() {
+      document.getElementById('settingsOverlay').style.display = 'none';
+      document.getElementById('settingsModal').style.display   = 'none';
+    }
+    function saveSettings() {
+      const url = document.getElementById('apiUrlInput').value.trim().replace(/\/$/, '');
+      if (url) {
+        localStorage.setItem('veritas_api_url', url);
+      } else {
+        localStorage.removeItem('veritas_api_url');
+      }
+      closeSettings();
     }
 
     /* inject shakeX keyframe dynamically */

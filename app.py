@@ -1,535 +1,569 @@
 """
-app.py — Fake News Detector (ULTIMATE EDITION)
-All features included: Dark Mode, History, Sharing, Word Cloud, Audio, API, etc.
+app.py — VERITAS Fake News Detector (Full Edition)
+Features: Text, URL, Batch, History, Source Check, Language, Highlights, Feedback, Alerts
+Deploy: streamlit run app.py
 """
 
 import re
 import pickle
-import streamlit as st
-import pandas as pd
 import time
 import json
 import hashlib
+import io
+import csv
 from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import streamlit as st
 import plotly.graph_objects as go
 import plotly.express as px
 
-# Page config
+# ── Page config ────────────────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="Fake News Detector",
+    page_title="VERITAS — Fake News Detector",
     page_icon="📰",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
 
-# Initialize session state
-if 'history' not in st.session_state:
-    st.session_state.history = []
-if 'score' not in st.session_state:
-    st.session_state.score = 0
-if 'dark_mode' not in st.session_state:
-    st.session_state.dark_mode = False
-
-# Custom CSS with dark mode support
-def apply_theme():
-    if st.session_state.dark_mode:
-        st.markdown("""
-        <style>
-            .stApp {
-                background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-            }
-            .glass-card {
-                background: rgba(30, 30, 50, 0.95);
-                backdrop-filter: blur(10px);
-                border-radius: 20px;
-                padding: 2rem;
-                box-shadow: 0 8px 32px rgba(0,0,0,0.3);
-                margin: 1rem 0;
-                color: white;
-            }
-            .stat-card {
-                background: rgba(255,255,255,0.1);
-                border-radius: 15px;
-                padding: 1rem;
-                text-align: center;
-                backdrop-filter: blur(5px);
-                color: white;
-            }
-            .stMarkdown, .stTextArea label, .stSelectbox label {
-                color: white !important;
-            }
-        </style>
-        """, unsafe_allow_html=True)
-    else:
-        st.markdown("""
-        <style>
-            .stApp {
-                background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            }
-            .glass-card {
-                background: rgba(255, 255, 255, 0.95);
-                backdrop-filter: blur(10px);
-                border-radius: 20px;
-                padding: 2rem;
-                box-shadow: 0 8px 32px rgba(0,0,0,0.1);
-                margin: 1rem 0;
-            }
-            .stat-card {
-                background: white;
-                border-radius: 15px;
-                padding: 1rem;
-                text-align: center;
-                box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-            }
-        </style>
-        """, unsafe_allow_html=True)
-
-# Load models
-@st.cache_resource
-def load_artefacts():
+# ── Load model + artefacts ─────────────────────────────────────────────────────
+@st.cache_resource(show_spinner="Loading model…")
+def load_model_and_artefacts():
     import tensorflow as tf
+    from tensorflow.keras.models import load_model
+
+    class CustomDense(tf.keras.layers.Dense):
+        def __init__(self, *args, **kwargs):
+            kwargs.pop("quantization_config", None)
+            super().__init__(*args, **kwargs)
+
     with open("tfidf_vectorizer.pkl", "rb") as f:
         tfidf = pickle.load(f)
     with open("scaler.pkl", "rb") as f:
         scaler = pickle.load(f)
-    model = tf.keras.models.load_model("best_model.h5")
+    try:
+        with tf.keras.utils.custom_object_scope({"Dense": CustomDense}):
+            model = load_model("best_model.h5", compile=False)
+    except Exception:
+        model = load_model("best_model.h5", compile=False)
     return tfidf, scaler, model
 
-def clean_text(text):
+tfidf, scaler, model = load_model_and_artefacts()
+
+# ── Known credible / unreliable domains ────────────────────────────────────────
+CREDIBLE_SOURCES = {
+    "reuters.com", "apnews.com", "bbc.com", "bbc.co.uk", "npr.org",
+    "theguardian.com", "nytimes.com", "washingtonpost.com", "bloomberg.com",
+    "economist.com", "ft.com", "wsj.com", "time.com", "nature.com",
+    "scientificamerican.com", "nationalgeographic.com", "pbs.org", "abc.net.au",
+}
+UNRELIABLE_SOURCES = {
+    "infowars.com", "breitbart.com", "naturalnews.com", "beforeitsnews.com",
+    "worldnewsdailyreport.com", "yournewswire.com", "theonion.com",
+    "babylonbee.com", "empirenews.net", "newslo.com", "abcnews.com.co",
+}
+
+# ── Helper functions ───────────────────────────────────────────────────────────
+def clean_text(text: str) -> str:
     text = str(text).lower()
     text = re.sub(r"https?://\S+", "", text)
     text = re.sub(r"[^a-z\s]", "", text)
     text = re.sub(r"\s+", " ", text).strip()
     return text
 
-def predict(text, tfidf, scaler, model):
+
+def predict(text: str):
     cleaned = clean_text(text)
-    vectorized = tfidf.transform([cleaned]).toarray()
-    scaled = scaler.transform(vectorized)
+    vec = tfidf.transform([cleaned]).toarray()
+    scaled = scaler.transform(vec)
     prob = float(model.predict(scaled, verbose=0)[0][0])
     label = "REAL" if prob >= 0.5 else "FAKE"
     confidence = prob if prob >= 0.5 else 1 - prob
-    return {"label": label, "confidence": round(confidence * 100, 2), "raw_prob": round(prob, 4)}
-
-def get_word_importance(text, tfidf, model):
-    """Simple word importance based on TF-IDF scores"""
-    cleaned = clean_text(text)
-    words = cleaned.split()[:10]
-    return words
-
-# Sidebar - Settings & Features
-with st.sidebar:
-    st.image("https://img.icons8.com/color/96/000000/fake-news.png", width=80)
-    st.title("⚙️ Settings")
-    
-    # Dark mode toggle
-    dark_mode_toggle = st.toggle("🌙 Dark Mode", value=st.session_state.dark_mode)
-    if dark_mode_toggle != st.session_state.dark_mode:
-        st.session_state.dark_mode = dark_mode_toggle
-        st.rerun()
-    
-    st.divider()
-    
-    # Language selection
-    language = st.selectbox("🌐 Language", ["English", "Spanish", "French", "Hindi", "Chinese"])
-    
-    # News source
-    source = st.selectbox("📰 News Source", ["Unknown", "Twitter/X", "Facebook", "WhatsApp", "Instagram", "News Website", "TV", "YouTube"])
-    
-    st.divider()
-    
-    # User stats
-    st.subheader("🏆 Your Stats")
-    st.metric("Total Checks", len(st.session_state.history))
-    st.metric("Detection Score", f"{st.session_state.score} pts")
-    
-    # Level progress
-    level = min(5, len(st.session_state.history) // 10)
-    st.progress(len(st.session_state.history) % 10 / 10)
-    st.caption(f"Level {level} Detective")
-    
-    st.divider()
-    
-    # Share & Export
-    st.subheader("📤 Share")
-    if st.button("📊 Export Report"):
-        report = json.dumps(st.session_state.history[-5:], indent=2)
-        st.download_button("Download JSON", report, "news_history.json")
-    
-    st.divider()
-    
-    # API Docs
-    with st.expander("🔌 API Documentation"):
-        st.code("""
-POST /predict
-{
-    "text": "Your news here"
-}
-Returns: {"label": "REAL/FAKE", "confidence": 95.5}
-        """)
-
-# Main content
-apply_theme()
-
-# Animated title
-st.markdown("""
-<style>
-    @keyframes fadeInDown {
-        from { opacity: 0; transform: translateY(-30px); }
-        to { opacity: 1; transform: translateY(0); }
+    return {
+        "label": label,
+        "confidence": round(confidence * 100, 2),
+        "probability": round(prob, 4),
+        "cleaned": cleaned,
+        "vec": vec[0],
     }
-    .title {
-        text-align: center;
-        animation: fadeInDown 0.8s ease-out;
-        font-size: 3rem;
-        font-weight: bold;
-        background: linear-gradient(135deg, #fff, #ffd89b);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-    }
-    @keyframes pulse {
-        0% { transform: scale(0.95); opacity: 0; }
-        100% { transform: scale(1); opacity: 1; }
-    }
-    .real-card {
-        background: linear-gradient(135deg, #11998e, #38ef7d);
-        border-radius: 15px;
-        padding: 1.5rem;
-        text-align: center;
-        animation: pulse 0.5s ease-out;
-        color: white;
-    }
-    .fake-card {
-        background: linear-gradient(135deg, #eb3349, #f45c43);
-        border-radius: 15px;
-        padding: 1.5rem;
-        text-align: center;
-        animation: shake 0.5s ease-out;
-        color: white;
-    }
-    @keyframes shake {
-        0%, 100% { transform: translateX(0); }
-        25% { transform: translateX(-10px); }
-        75% { transform: translateX(10px); }
-    }
-    .gauge {
-        width: 100%;
-        height: 20px;
-        background: #e0e0e0;
-        border-radius: 10px;
-        overflow: hidden;
-        margin: 10px 0;
-    }
-    .gauge-fill {
-        height: 100%;
-        transition: width 0.5s ease;
-        background: linear-gradient(90deg, #11998e, #38ef7d);
-    }
-</style>
-""", unsafe_allow_html=True)
 
-st.markdown('<h1 class="title">📰 Fake News Detector</h1>', unsafe_allow_html=True)
-st.markdown('<p style="text-align: center;">AI-powered news authenticity checker with 98% accuracy</p>', unsafe_allow_html=True)
 
-# Load models
-with st.spinner("🚀 Loading AI model..."):
-    tfidf, scaler, model = load_artefacts()
+def get_top_words(vec, n=15):
+    feature_names = np.array(tfidf.get_feature_names_out())
+    indices = np.argsort(vec)[::-1][:n]
+    return [(feature_names[i], float(vec[i])) for i in indices if vec[i] > 0]
 
-# Main container
-col1, col2, col3 = st.columns([1, 2, 1])
 
-with col2:
-    st.markdown('<div class="glass-card">', unsafe_allow_html=True)
-    
-    # Input methods
-    input_method = st.radio("Input Method", ["📝 Text", "🎤 Audio", "📁 File Upload"], horizontal=True)
-    
-    user_input = ""
-    
-    if input_method == "📝 Text":
-        user_input = st.text_area(
-            "Enter news text:",
-            placeholder="Paste article headline or content here...",
-            height=150,
-            key="input"
+def detect_language(text: str) -> str:
+    try:
+        from langdetect import detect
+        return detect(text)
+    except Exception:
+        return "unknown"
+
+
+def extract_url_text(url: str):
+    try:
+        import trafilatura
+        downloaded = trafilatura.fetch_url(url)
+        if not downloaded:
+            return None, "Could not download the page."
+        extracted = trafilatura.extract(downloaded, include_comments=False, include_tables=False)
+        if not extracted:
+            return None, "Could not extract text from the page."
+        return extracted, None
+    except Exception as e:
+        return None, str(e)
+
+
+def get_domain(url: str) -> str:
+    m = re.search(r"https?://(?:www\.)?([^/]+)", url)
+    return m.group(1).lower() if m else ""
+
+
+def check_source(domain: str):
+    if domain in CREDIBLE_SOURCES:
+        return "credible", f"✅ {domain} is a known credible source."
+    if domain in UNRELIABLE_SOURCES:
+        return "unreliable", f"🚨 {domain} is flagged as an unreliable source."
+    return "unknown", f"ℹ️ {domain} is not in our credibility database."
+
+
+def confidence_alert(confidence: float, threshold: float):
+    if confidence < threshold:
+        st.warning(
+            f"⚠️ Low confidence ({confidence:.1f}%). The model is uncertain — treat this prediction with caution.",
+            icon="⚠️",
         )
-    elif input_method == "🎤 Audio":
-        audio_value = st.audio_input("Speak the news")
-        if audio_value:
-            st.info("🎤 Audio received! (Speech-to-text would process this in production)")
-            user_input = "Audio input would be converted to text here"
-    else:
-        uploaded_file = st.file_uploader("Upload CSV/JSON", type=['csv', 'json', 'txt'])
-        if uploaded_file:
-            content = uploaded_file.read().decode()
-            user_input = content[:500]
-            st.text_area("File content:", user_input, height=100)
-    
-    # Analyze button
-    col_btn1, col_btn2, col_btn3 = st.columns([1, 2, 1])
-    with col_btn2:
-        analyze = st.button("🔍 ANALYZE NOW", use_container_width=True)
-    
-    if analyze and user_input:
-        with st.spinner("Analyzing..."):
-            time.sleep(0.5)
-            result = predict(user_input, tfidf, scaler, model)
-            
-            # Add to history
-            st.session_state.history.append({
-                "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                "text": user_input[:100],
-                "label": result['label'],
-                "confidence": result['confidence'],
-                "source": source
-            })
-            
-            # Update score
-            st.session_state.score += 10
-        
-        # Animated result
-        if result["label"] == "REAL":
-            st.markdown(f"""
-            <div class="real-card">
-                <h2>✅ REAL NEWS</h2>
-                <p style="font-size: 1.5rem;">{result['confidence']}% Confidence</p>
-            </div>
-            """, unsafe_allow_html=True)
-        else:
-            st.markdown(f"""
-            <div class="fake-card">
-                <h2>🚨 FAKE NEWS</h2>
-                <p style="font-size: 1.5rem;">{result['confidence']}% Confidence</p>
-            </div>
-            """, unsafe_allow_html=True)
-        
-        # Confidence gauge
-        st.markdown("### 📊 Confidence Meter")
-        gauge_html = f"""
-        <div class="gauge">
-            <div class="gauge-fill" style="width: {result['confidence']}%;"></div>
-        </div>
-        <p style="text-align: center;">{result['confidence']}% confident</p>
-        """
-        st.markdown(gauge_html, unsafe_allow_html=True)
-        
-        # Stats row
-        col_a, col_b, col_c, col_d = st.columns(4)
-        with col_a:
-            st.metric("Prediction", result['label'])
-        with col_b:
-            st.metric("Confidence", f"{result['confidence']}%")
-        with col_c:
-            st.metric("Probability", f"{result['raw_prob']:.3f}")
-        with col_d:
-            st.metric("Source", source)
-        
-        # Interactive gauge chart
-        fig = go.Figure(go.Indicator(
-            mode="gauge+number",
-            value=result['confidence'],
-            title={'text': "Confidence Score"},
-            domain={'x': [0, 1], 'y': [0, 1]},
-            gauge={'axis': {'range': [0, 100]},
-                   'bar': {'color': "#11998e"},
-                   'steps': [
-                       {'range': [0, 50], 'color': "#ff6b6b"},
-                       {'range': [50, 100], 'color': "#4ecdc4"}]}
-        ))
-        fig.update_layout(height=250)
-        st.plotly_chart(fig, use_container_width=True)
-        
-        # Probability chart
-        chart_data = pd.DataFrame({
-            'Probability': [1 - result['raw_prob'], result['raw_prob']]
-        }, index=['Fake', 'Real'])
-        st.bar_chart(chart_data, color=['#eb3349', '#11998e'])
-        
-        # Word importance
-        important_words = get_word_importance(user_input, tfidf, model)
-        if important_words:
-            st.markdown("### 🔑 Key Words Analyzed")
-            cols = st.columns(min(5, len(important_words)))
-            for i, word in enumerate(important_words[:5]):
-                with cols[i]:
-                    st.info(f"📌 {word}")
-        
-        # Fact-check links
-        st.markdown("### 🔍 Verify Elsewhere")
-        col_f1, col_f2, col_f3, col_f4 = st.columns(4)
-        with col_f1:
-            st.link_button("Google Fact Check", "https://toolbox.google.com/factcheck")
-        with col_f2:
-            st.link_button("Snopes", "https://www.snopes.com")
-        with col_f3:
-            st.link_button("PolitiFact", "https://www.politifact.com")
-        with col_f4:
-            st.link_button("FactCheck.org", "https://www.factcheck.org")
-        
-        # Share results
-        st.markdown("### 📤 Share Result")
-        share_text = f"I analyzed a news article and it was {result['label']} with {result['confidence']}% confidence! #FakeNewsDetector"
-        
-        col_s1, col_s2, col_s3 = st.columns(3)
-        with col_s1:
-            st.download_button("📥 Download Report", 
-                              f"Report: {share_text}\n\nFull text: {user_input}", 
-                              "news_report.txt")
-        with col_s2:
-            st.button("🐦 Share on Twitter")
-        with col_s3:
-            st.button("📧 Email Report")
-        
-        # Email alerts subscription
-        with st.expander("📧 Get Email Alerts"):
-            email = st.text_input("Email for fake news alerts")
-            if st.button("Subscribe"):
-                st.success("Subscribed! (Demo mode)")
-        
-    elif analyze:
-        st.warning("⚠️ Please enter some text to analyze")
-    
-    st.markdown('</div>', unsafe_allow_html=True)
 
-# History tab
-st.divider()
-st.subheader("📜 Analysis History")
 
-if st.session_state.history:
-    history_df = pd.DataFrame(st.session_state.history[-10:])
-    
-    # Color-code history
-    def color_label(val):
-        color = '#d4edda' if val == 'REAL' else '#f8d7da'
-        return f'background-color: {color}'
-    
-    st.dataframe(history_df.style.applymap(color_label, subset=['label']), use_container_width=True)
-    
-    # History chart
-    if len(st.session_state.history) > 1:
-        hist_data = pd.DataFrame(st.session_state.history)
-        fig = px.line(hist_data, x='timestamp', y='confidence', color='label', 
-                      title='Confidence Trend Over Time')
-        st.plotly_chart(fig, use_container_width=True)
-    
-    if st.button("🗑 Clear History"):
+def add_to_history(entry: dict):
+    if "history" not in st.session_state:
         st.session_state.history = []
-        st.rerun()
-else:
-    st.info("No analysis yet. Try the demo below!")
+    st.session_state.history.insert(0, entry)
+    if len(st.session_state.history) > 200:
+        st.session_state.history = st.session_state.history[:200]
 
-# Examples section
-with st.expander("📌 Try These Examples", expanded=False):
-    examples = [
-        "NASA announces breakthrough in space exploration technology",
-        "BREAKING: Scientists discover cure for all cancers using garlic",
-        "Federal Reserve announces interest rate hike to combat inflation",
-        "SHOCKING: Government hiding alien contact for 50 years",
-        "WHO confirms new vaccine prevents 100% of diseases",
-        "Olympic gold medalist caught using performance-enhancing drugs"
-    ]
-    
-    example_cols = st.columns(2)
-    for i, ex in enumerate(examples):
-        with example_cols[i % 2]:
-            if st.button(f"📰 {ex[:50]}...", key=ex):
-                with st.spinner("Analyzing..."):
-                    result = predict(ex, tfidf, scaler, model)
-                if result["label"] == "REAL":
-                    st.success(f"✅ REAL ({result['confidence']}%)")
-                else:
-                    st.error(f"🚨 FAKE ({result['confidence']}%)")
-                
-                # Show explanation
-                st.caption(f"Confidence: {result['confidence']}% | Probability: {result['raw_prob']}")
 
-# Gamification - Quiz Mode
-with st.expander("🎮 Quiz Mode - Test Your Skills"):
-    st.markdown("Can you spot fake news? Take the quiz!")
-    
-    quiz_questions = [
-        {"text": "Drinking bleach cures COVID-19", "answer": "FAKE"},
-        {"text": "Moon landing was faked by NASA", "answer": "FAKE"},
-        {"text": "Global temperatures are rising due to climate change", "answer": "REAL"}
-    ]
-    
-    for i, q in enumerate(quiz_questions):
-        st.markdown(f"**Q{i+1}:** {q['text']}")
-        col1, col2 = st.columns(2)
-        with col1:
-            if st.button(f"REAL - Q{i+1}", key=f"real_{i}"):
-                if q['answer'] == "REAL":
-                    st.success("✅ Correct! +10 points")
-                    st.session_state.score += 10
-                else:
-                    st.error("❌ Wrong! That's actually fake news")
-        with col2:
-            if st.button(f"FAKE - Q{i+1}", key=f"fake_{i}"):
-                if q['answer'] == "FAKE":
-                    st.success("✅ Correct! +10 points")
-                    st.session_state.score += 10
-                else:
-                    st.error("❌ Wrong! That's actually real news")
+def render_verdict_badge(label: str, confidence: float):
+    color = "#c8f7d0" if label == "REAL" else "#f7c8c8"
+    bg = "#0d2b15" if label == "REAL" else "#2b0d0d"
+    icon = "✓" if label == "REAL" else "✕"
+    st.markdown(
+        f"""
+        <div style="
+            background:{bg};border:1px solid {color};border-radius:8px;
+            padding:20px 28px;display:flex;align-items:center;gap:20px;
+            font-family:monospace;">
+          <span style="font-size:2rem;color:{color}">{icon}</span>
+          <div>
+            <div style="font-size:1.6rem;font-weight:700;color:{color}">{label} NEWS</div>
+            <div style="color:#aaa;font-size:.85rem">Confidence: {confidence:.1f}%</div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-# Comparison Mode
-with st.expander("🔄 Comparison Mode - Compare Two Articles"):
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        st.markdown("**Article 1**")
-        article1 = st.text_area("Paste first article:", height=100, key="comp1")
-        if st.button("Analyze Article 1"):
-            if article1:
-                result1 = predict(article1, tfidf, scaler, model)
-                st.info(f"Result: {result1['label']} ({result1['confidence']}%)")
-    
-    with col2:
-        st.markdown("**Article 2**")
-        article2 = st.text_area("Paste second article:", height=100, key="comp2")
-        if st.button("Analyze Article 2"):
-            if article2:
-                result2 = predict(article2, tfidf, scaler, model)
-                st.info(f"Result: {result2['label']} ({result2['confidence']}%)")
 
-# Real-time news feed (simulated)
-with st.expander("📰 Trending News Feed (Live Demo)"):
-    st.markdown("*Simulated social media feed - Click any to analyze*")
-    
-    trending = [
-        {"text": "Elon Musk announces new Mars colony by 2030", "source": "Twitter"},
-        {"text": "New study shows coffee extends lifespan by 10 years", "source": "Facebook"},
-        {"text": "Government releases new economic data showing growth", "source": "News"}
-    ]
-    
-    for trend in trending:
-        if st.button(f"📱 {trend['text']} ({trend['source']})", key=trend['text']):
-            result = predict(trend['text'], tfidf, scaler, model)
-            if result["label"] == "REAL":
-                st.success(f"✅ REAL ({result['confidence']}%)")
+def render_word_highlights(top_words):
+    if not top_words:
+        st.info("No significant words found.")
+        return
+    max_w = max(w for _, w in top_words) if top_words else 1
+    html = "<div style='display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;'>"
+    for word, weight in top_words:
+        alpha = 0.3 + 0.7 * (weight / max_w)
+        html += (
+            f"<span style='background:rgba(245,245,240,{alpha:.2f});color:#0a0a0a;"
+            f"padding:4px 10px;border-radius:4px;font-family:monospace;font-size:.8rem'>"
+            f"{word} <b>({weight:.3f})</b></span>"
+        )
+    html += "</div>"
+    st.markdown(html, unsafe_allow_html=True)
+
+
+# ── Session state defaults ─────────────────────────────────────────────────────
+if "history" not in st.session_state:
+    st.session_state.history = []
+if "feedback" not in st.session_state:
+    st.session_state.feedback = []
+if "api_key" not in st.session_state:
+    st.session_state.api_key = ""
+
+# ── Sidebar ────────────────────────────────────────────────────────────────────
+with st.sidebar:
+    st.title("⚙️ Settings")
+
+    conf_threshold = st.slider(
+        "Confidence alert threshold (%)",
+        min_value=50, max_value=90, value=70, step=5,
+        help="Warn when model confidence is below this level.",
+    )
+
+    st.divider()
+    st.subheader("🔑 API Key")
+    api_key_input = st.text_input(
+        "API Key (optional)",
+        value=st.session_state.api_key,
+        type="password",
+        help="Set an API key to protect the /predict endpoint (configure in api.py).",
+    )
+    if api_key_input != st.session_state.api_key:
+        st.session_state.api_key = api_key_input
+        st.success("API key saved for this session.")
+
+    st.divider()
+    st.subheader("📚 Source Credibility DB")
+    st.markdown(f"✅ **{len(CREDIBLE_SOURCES)}** credible sources tracked")
+    st.markdown(f"🚨 **{len(UNRELIABLE_SOURCES)}** unreliable sources tracked")
+
+    st.divider()
+    st.caption("VERITAS — Fake News Detector\nModel accuracy: ~98%")
+
+# ── Tabs ───────────────────────────────────────────────────────────────────────
+tabs = st.tabs([
+    "🔍 Analyze Text",
+    "🌐 Analyze URL",
+    "📊 Batch Analysis",
+    "📈 History & Dashboard",
+    "💬 Feedback",
+])
+
+# ════════════════════════════════════════════════════════════════════════════════
+# TAB 1 — ANALYZE TEXT
+# ════════════════════════════════════════════════════════════════════════════════
+with tabs[0]:
+    st.header("🔍 Analyze Text")
+    st.caption("Paste any news article or headline below.")
+
+    text_input = st.text_area(
+        "News text",
+        height=200,
+        placeholder="Paste a news article, headline, or any text here…",
+        label_visibility="collapsed",
+    )
+
+    col1, col2 = st.columns([1, 5])
+    analyze_btn = col1.button("Analyze", type="primary", use_container_width=True)
+    col2.empty()
+
+    if analyze_btn:
+        if not text_input.strip():
+            st.error("Please enter some text.")
+        else:
+            with st.spinner("Analyzing…"):
+                result = predict(text_input)
+
+            lang = detect_language(text_input)
+            if lang != "en":
+                st.warning(
+                    f"🌐 Detected language: **{lang}**. This model is trained on English — accuracy may be reduced.",
+                    icon="🌐",
+                )
+
+            confidence_alert(result["confidence"], conf_threshold)
+            render_verdict_badge(result["label"], result["confidence"])
+
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Verdict", result["label"])
+            c2.metric("Confidence", f"{result['confidence']:.1f}%")
+            c3.metric("Raw Prob (REAL)", f"{result['probability']:.4f}")
+
+            fig = go.Figure(go.Indicator(
+                mode="gauge+number",
+                value=result["confidence"],
+                number={"suffix": "%"},
+                gauge={
+                    "axis": {"range": [0, 100]},
+                    "bar": {"color": "#c8f7d0" if result["label"] == "REAL" else "#f7c8c8"},
+                    "bgcolor": "#1a1a1a",
+                    "bordercolor": "#333",
+                },
+                title={"text": "Confidence"},
+            ))
+            fig.update_layout(paper_bgcolor="#0a0a0a", font_color="#f5f5f0", height=200, margin=dict(t=40, b=0))
+            st.plotly_chart(fig, use_container_width=True)
+
+            with st.expander("🔑 Top influencing words"):
+                top_words = get_top_words(result["vec"])
+                render_word_highlights(top_words)
+
+            add_to_history({
+                "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "source": "text",
+                "label": result["label"],
+                "confidence": result["confidence"],
+                "probability": result["probability"],
+                "snippet": text_input[:120].replace("\n", " "),
+                "lang": lang,
+            })
+
+# ════════════════════════════════════════════════════════════════════════════════
+# TAB 2 — ANALYZE URL
+# ════════════════════════════════════════════════════════════════════════════════
+with tabs[1]:
+    st.header("🌐 Analyze URL")
+    st.caption("Paste a news article URL and we'll extract & analyze the text automatically.")
+
+    url_input = st.text_input(
+        "Article URL",
+        placeholder="https://www.example.com/news-article",
+        label_visibility="collapsed",
+    )
+
+    url_btn = st.button("Fetch & Analyze", type="primary")
+
+    if url_btn:
+        if not url_input.strip():
+            st.error("Please enter a URL.")
+        else:
+            domain = get_domain(url_input)
+
+            src_status, src_msg = check_source(domain)
+            if src_status == "credible":
+                st.success(src_msg)
+            elif src_status == "unreliable":
+                st.error(src_msg)
             else:
-                st.error(f"🚨 FAKE ({result['confidence']}%)")
+                st.info(src_msg)
 
-# Mobile app promotion
-st.divider()
-col_m1, col_m2, col_m3 = st.columns([1, 2, 1])
-with col_m2:
-    st.markdown("""
-    <div style="text-align: center;">
-        <p>📱 <strong>Get the Mobile App</strong></p>
-        <p style="font-size: 0.8rem;">Available on iOS and Android</p>
-        <st.button>Download Now</st.button>
-    </div>
-    """, unsafe_allow_html=True)
+            with st.spinner("Fetching article…"):
+                article_text, err = extract_url_text(url_input)
 
-# Footer
-st.markdown("""
----
-<div style="text-align: center; color: #888; font-size: 0.8rem;">
-    Built with ❤️ using TensorFlow, Scikit-learn, Streamlit, and Plotly<br>
-    Model: ANN with 3 hidden layers | Accuracy: ~98% | Updated: 2026<br>
-    <span style="font-size: 0.7rem;">🔒 Your data is private and not stored permanently</span>
-</div>
-""", unsafe_allow_html=True)
+            if err:
+                st.error(f"Could not extract text: {err}")
+            else:
+                with st.expander("📄 Extracted text preview"):
+                    st.write(article_text[:1500] + ("…" if len(article_text) > 1500 else ""))
 
-# Blockchain verification (demo)
-st.caption(f"🔗 Blockchain Verified: Hash {hashlib.md5(str(time.time()).encode()).hexdigest()[:8]}...")
+                with st.spinner("Analyzing…"):
+                    result = predict(article_text)
+
+                lang = detect_language(article_text)
+                if lang != "en":
+                    st.warning(f"🌐 Detected language: **{lang}**. Model is English-trained.")
+
+                confidence_alert(result["confidence"], conf_threshold)
+                render_verdict_badge(result["label"], result["confidence"])
+
+                c1, c2, c3 = st.columns(3)
+                c1.metric("Verdict", result["label"])
+                c2.metric("Confidence", f"{result['confidence']:.1f}%")
+                c3.metric("Raw Prob (REAL)", f"{result['probability']:.4f}")
+
+                with st.expander("🔑 Top influencing words"):
+                    render_word_highlights(get_top_words(result["vec"]))
+
+                add_to_history({
+                    "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    "source": domain or "url",
+                    "label": result["label"],
+                    "confidence": result["confidence"],
+                    "probability": result["probability"],
+                    "snippet": (article_text[:120]).replace("\n", " "),
+                    "lang": lang,
+                })
+
+# ════════════════════════════════════════════════════════════════════════════════
+# TAB 3 — BATCH ANALYSIS
+# ════════════════════════════════════════════════════════════════════════════════
+with tabs[2]:
+    st.header("📊 Batch Analysis")
+    st.caption("Upload a CSV with a `text` column. Results will be downloadable.")
+
+    st.markdown(
+        "**CSV format:** one column named `text`, one article per row. "
+        "Optional columns: `id`, `title`, `source`."
+    )
+
+    uploaded = st.file_uploader("Upload CSV", type=["csv"])
+
+    if uploaded:
+        try:
+            df_in = pd.read_csv(uploaded)
+        except Exception as e:
+            st.error(f"Could not read CSV: {e}")
+            df_in = None
+
+        if df_in is not None:
+            if "text" not in df_in.columns:
+                st.error("CSV must have a column named `text`.")
+            else:
+                st.info(f"Found **{len(df_in)}** rows. Starting analysis…")
+                progress = st.progress(0)
+                results = []
+                for i, row in df_in.iterrows():
+                    text_val = str(row["text"])
+                    res = predict(text_val)
+                    results.append({
+                        "label": res["label"],
+                        "confidence": res["confidence"],
+                        "probability": res["probability"],
+                        "language": detect_language(text_val),
+                    })
+                    progress.progress((i + 1) / len(df_in))
+
+                df_out = df_in.copy()
+                df_out["label"] = [r["label"] for r in results]
+                df_out["confidence"] = [r["confidence"] for r in results]
+                df_out["probability"] = [r["probability"] for r in results]
+                df_out["language"] = [r["language"] for r in results]
+
+                progress.empty()
+                st.success(f"✅ Analysis complete for {len(df_out)} articles.")
+
+                fake_count = (df_out["label"] == "FAKE").sum()
+                real_count = (df_out["label"] == "REAL").sum()
+                ca, cb, cc = st.columns(3)
+                ca.metric("Total", len(df_out))
+                cb.metric("FAKE", fake_count)
+                cc.metric("REAL", real_count)
+
+                fig_pie = px.pie(
+                    values=[fake_count, real_count],
+                    names=["FAKE", "REAL"],
+                    color_discrete_sequence=["#f7c8c8", "#c8f7d0"],
+                    title="Batch Results Distribution",
+                )
+                fig_pie.update_layout(paper_bgcolor="#0a0a0a", font_color="#f5f5f0")
+                st.plotly_chart(fig_pie, use_container_width=True)
+
+                st.dataframe(df_out, use_container_width=True)
+
+                csv_buf = io.StringIO()
+                df_out.to_csv(csv_buf, index=False)
+                st.download_button(
+                    "⬇️ Download Results CSV",
+                    data=csv_buf.getvalue(),
+                    file_name="veritas_batch_results.csv",
+                    mime="text/csv",
+                )
+
+                for _, row in df_out.iterrows():
+                    add_to_history({
+                        "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                        "source": "batch",
+                        "label": row["label"],
+                        "confidence": row["confidence"],
+                        "probability": row["probability"],
+                        "snippet": str(row["text"])[:80],
+                        "lang": row["language"],
+                    })
+
+# ════════════════════════════════════════════════════════════════════════════════
+# TAB 4 — HISTORY & DASHBOARD
+# ════════════════════════════════════════════════════════════════════════════════
+with tabs[3]:
+    st.header("📈 History & Dashboard")
+
+    history = st.session_state.history
+    if not history:
+        st.info("No analysis history yet. Start analyzing articles in the other tabs!")
+    else:
+        df_hist = pd.DataFrame(history)
+
+        total = len(df_hist)
+        fake_c = (df_hist["label"] == "FAKE").sum()
+        real_c = (df_hist["label"] == "REAL").sum()
+        avg_conf = df_hist["confidence"].mean()
+
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Total Analyzed", total)
+        c2.metric("FAKE", fake_c)
+        c3.metric("REAL", real_c)
+        c4.metric("Avg Confidence", f"{avg_conf:.1f}%")
+
+        col_a, col_b = st.columns(2)
+        with col_a:
+            fig1 = px.pie(
+                values=[fake_c, real_c],
+                names=["FAKE", "REAL"],
+                color_discrete_sequence=["#f7c8c8", "#c8f7d0"],
+                title="Label Distribution",
+            )
+            fig1.update_layout(paper_bgcolor="#0a0a0a", font_color="#f5f5f0")
+            st.plotly_chart(fig1, use_container_width=True)
+
+        with col_b:
+            fig2 = px.histogram(
+                df_hist,
+                x="confidence",
+                nbins=20,
+                color="label",
+                color_discrete_map={"FAKE": "#f7c8c8", "REAL": "#c8f7d0"},
+                title="Confidence Distribution",
+            )
+            fig2.update_layout(paper_bgcolor="#0a0a0a", font_color="#f5f5f0", bargap=0.05)
+            st.plotly_chart(fig2, use_container_width=True)
+
+        st.subheader("Analysis Log")
+        display_cols = ["time", "source", "label", "confidence", "probability", "lang", "snippet"]
+        display_cols = [c for c in display_cols if c in df_hist.columns]
+        st.dataframe(df_hist[display_cols], use_container_width=True)
+
+        csv_buf = io.StringIO()
+        df_hist.to_csv(csv_buf, index=False)
+        st.download_button(
+            "⬇️ Export History CSV",
+            data=csv_buf.getvalue(),
+            file_name="veritas_history.csv",
+            mime="text/csv",
+        )
+
+        if st.button("🗑️ Clear History", type="secondary"):
+            st.session_state.history = []
+            st.rerun()
+
+# ════════════════════════════════════════════════════════════════════════════════
+# TAB 5 — FEEDBACK
+# ════════════════════════════════════════════════════════════════════════════════
+with tabs[4]:
+    st.header("💬 Feedback")
+    st.caption(
+        "Help improve the model. If you believe a prediction was wrong, report it here. "
+        "Feedback is collected to retrain and improve future model versions."
+    )
+
+    with st.form("feedback_form"):
+        fb_text = st.text_area(
+            "Article text (paste the text you analyzed)",
+            height=150,
+            placeholder="Paste the article text here…",
+        )
+        fb_model_pred = st.selectbox("What did the model predict?", ["FAKE", "REAL"])
+        fb_correct_label = st.selectbox("What is the correct label?", ["REAL", "FAKE"])
+        fb_note = st.text_input("Additional notes (optional)")
+        submitted = st.form_submit_button("Submit Feedback", type="primary")
+
+    if submitted:
+        if not fb_text.strip():
+            st.error("Please paste the article text.")
+        elif fb_model_pred == fb_correct_label:
+            st.info("Great — the model prediction was correct! No correction needed.")
+        else:
+            entry = {
+                "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "text_snippet": fb_text[:200],
+                "model_predicted": fb_model_pred,
+                "correct_label": fb_correct_label,
+                "note": fb_note,
+            }
+            st.session_state.feedback.append(entry)
+            st.success("✅ Thank you! Your feedback has been recorded.")
+
+    if st.session_state.feedback:
+        st.subheader("Submitted Feedback This Session")
+        df_fb = pd.DataFrame(st.session_state.feedback)
+        st.dataframe(df_fb, use_container_width=True)
+
+        csv_buf = io.StringIO()
+        df_fb.to_csv(csv_buf, index=False)
+        st.download_button(
+            "⬇️ Export Feedback CSV",
+            data=csv_buf.getvalue(),
+            file_name="veritas_feedback.csv",
+            mime="text/csv",
+        )
