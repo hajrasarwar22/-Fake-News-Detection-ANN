@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VERITAS — News Authenticity Engine</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ── RESET & BASE ───────────────────────────────────────────── */
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --black:   #0a0a0a;
+      --white:   #f5f5f0;
+      --grey:    #888880;
+      --dimgrey: #2a2a2a;
+      --border:  #2e2e2e;
+      --accent:  #f5f5f0;
+      --real:    #c8f7d0;
+      --fake:    #f7c8c8;
+      --radius:  4px;
+      --font-display: 'Bebas Neue', sans-serif;
+      --font-mono:    'DM Mono', monospace;
+      --font-body:    'DM Sans', sans-serif;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--black);
+      color: var(--white);
+      font-family: var(--font-body);
+      min-height: 100vh;
+      overflow-x: hidden;
+      cursor: none;
+    }
+
+    /* ── CUSTOM CURSOR ──────────────────────────────────────────── */
+    #cursor {
+      position: fixed;
+      width: 10px; height: 10px;
+      background: var(--white);
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 9999;
+      transform: translate(-50%, -50%);
+      transition: width .2s, height .2s, opacity .2s;
+      mix-blend-mode: difference;
+    }
+    #cursor-ring {
+      position: fixed;
+      width: 36px; height: 36px;
+      border: 1px solid rgba(245,245,240,.4);
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 9998;
+      transform: translate(-50%, -50%);
+      transition: transform .12s ease-out, width .2s, height .2s;
+      mix-blend-mode: difference;
+    }
+    body:hover #cursor { opacity: 1; }
+
+    /* ── NOISE OVERLAY ──────────────────────────────────────────── */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 1;
+      opacity: .5;
+    }
+
+    /* ── SCANLINES ──────────────────────────────────────────────── */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg, transparent, transparent 2px,
+        rgba(0,0,0,.03) 2px, rgba(0,0,0,.03) 4px
+      );
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* ── LAYOUT ─────────────────────────────────────────────────── */
+    .page { position: relative; z-index: 3; max-width: 900px; margin: 0 auto; padding: 0 32px 80px; }
+
+    /* ── HEADER ─────────────────────────────────────────────────── */
+    header {
+      padding: 48px 0 0;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 24px;
+      animation: slideDown .8s cubic-bezier(.16,1,.3,1) both;
+    }
+
+    .brand { display: flex; flex-direction: column; gap: 2px; }
+
+    .brand-name {
+      font-family: var(--font-display);
+      font-size: clamp(3rem, 8vw, 6rem);
+      letter-spacing: .05em;
+      line-height: .9;
+      color: var(--white);
+    }
+
+    .brand-sub {
+      font-family: var(--font-mono);
+      font-size: .65rem;
+      color: var(--grey);
+      letter-spacing: .25em;
+      text-transform: uppercase;
+    }
+
+    .header-meta {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+      padding-top: 8px;
+    }
+
+    .status-dot {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: .7rem;
+      color: var(--grey);
+    }
+
+    .dot {
+      width: 6px; height: 6px;
+      background: #4ade80;
+      border-radius: 50%;
+      animation: blink 2s step-end infinite;
+    }
+
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
+
+    /* ── HERO STRIP ─────────────────────────────────────────────── */
+    .hero {
+      padding: 56px 0 40px;
+      animation: fadeUp .9s .2s cubic-bezier(.16,1,.3,1) both;
+    }
+
+    .hero h2 {
+      font-family: var(--font-display);
+      font-size: clamp(2rem, 5vw, 3.5rem);
+      letter-spacing: .04em;
+      line-height: 1;
+      color: var(--white);
+      max-width: 620px;
+    }
+
+    .hero p {
+      margin-top: 16px;
+      font-size: .95rem;
+      color: var(--grey);
+      max-width: 480px;
+      line-height: 1.7;
+      font-weight: 300;
+    }
+
+    /* ── INPUT SECTION ──────────────────────────────────────────── */
+    .input-section {
+      animation: fadeUp .9s .35s cubic-bezier(.16,1,.3,1) both;
+    }
+
+    .input-label {
+      font-family: var(--font-mono);
+      font-size: .65rem;
+      color: var(--grey);
+      letter-spacing: .2em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .input-label::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    .textarea-wrap {
+      position: relative;
+    }
+
+    textarea {
+      width: 100%;
+      background: var(--dimgrey);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 24px;
+      font-family: var(--font-body);
+      font-size: 1rem;
+      font-weight: 300;
+      color: var(--white);
+      resize: vertical;
+      min-height: 160px;
+      line-height: 1.7;
+      transition: border-color .2s, box-shadow .2s;
+      caret-color: var(--white);
+    }
+
+    textarea::placeholder { color: #444; }
+
+    textarea:focus {
+      outline: none;
+      border-color: #555;
+      box-shadow: 0 0 0 3px rgba(245,245,240,.04);
+    }
+
+    .char-count {
+      position: absolute;
+      bottom: 12px;
+      right: 16px;
+      font-family: var(--font-mono);
+      font-size: .65rem;
+      color: #444;
+      pointer-events: none;
+    }
+
+    /* ── ACTIONS ────────────────────────────────────────────────── */
+    .actions {
+      display: flex;
+      gap: 12px;
+      margin-top: 16px;
+      flex-wrap: wrap;
+    }
+
+    .btn-primary {
+      flex: 1;
+      min-width: 200px;
+      background: var(--white);
+      color: var(--black);
+      border: none;
+      border-radius: var(--radius);
+      padding: 16px 32px;
+      font-family: var(--font-display);
+      font-size: 1.2rem;
+      letter-spacing: .1em;
+      cursor: none;
+      position: relative;
+      overflow: hidden;
+      transition: transform .15s, box-shadow .15s;
+    }
+
+    .btn-primary::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--black);
+      transform: translateX(-101%);
+      transition: transform .3s cubic-bezier(.16,1,.3,1);
+    }
+
+    .btn-primary span { position: relative; z-index: 1; }
+
+    .btn-primary:hover::before { transform: translateX(0); }
+    .btn-primary:hover span { color: var(--white); }
+    .btn-primary:hover { box-shadow: 0 0 0 1px var(--white); }
+    .btn-primary:active { transform: scale(.98); }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--grey);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 24px;
+      font-family: var(--font-mono);
+      font-size: .75rem;
+      letter-spacing: .1em;
+      cursor: none;
+      transition: border-color .2s, color .2s;
+    }
+
+    .btn-ghost:hover { border-color: #555; color: var(--white); }
+
+    /* ── EXAMPLES ───────────────────────────────────────────────── */
+    .examples-section {
+      margin-top: 40px;
+      animation: fadeUp .9s .5s cubic-bezier(.16,1,.3,1) both;
+    }
+
+    .examples-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1px;
+      background: var(--border);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      margin-top: 12px;
+    }
+
+    .example-item {
+      background: var(--black);
+      padding: 16px 20px;
+      cursor: none;
+      transition: background .2s;
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .example-item:hover { background: #111; }
+
+    .ex-tag {
+      font-family: var(--font-mono);
+      font-size: .6rem;
+      padding: 3px 7px;
+      border-radius: 2px;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .ex-tag.real { background: rgba(200,247,208,.1); color: #6ee7a0; }
+    .ex-tag.fake { background: rgba(247,200,200,.1); color: #e7a0a0; }
+
+    .ex-text {
+      font-size: .85rem;
+      color: var(--grey);
+      line-height: 1.5;
+      transition: color .2s;
+    }
+
+    .example-item:hover .ex-text { color: var(--white); }
+
+    /* ── DIVIDER ────────────────────────────────────────────────── */
+    .divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 48px 0;
+    }
+
+    /* ── LOADER ─────────────────────────────────────────────────── */
+    #loader {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+      padding: 48px 0;
+    }
+
+    .loader-bar-wrap {
+      width: 240px;
+      height: 2px;
+      background: var(--border);
+      border-radius: 1px;
+      overflow: hidden;
+    }
+
+    .loader-bar {
+      height: 100%;
+      background: var(--white);
+      width: 0%;
+      animation: loadBar 1.6s ease-in-out infinite;
+      border-radius: 1px;
+    }
+
+    @keyframes loadBar {
+      0%   { width: 0%;   margin-left: 0%; }
+      50%  { width: 60%;  margin-left: 20%; }
+      100% { width: 0%;   margin-left: 100%; }
+    }
+
+    .loader-text {
+      font-family: var(--font-mono);
+      font-size: .7rem;
+      color: var(--grey);
+      letter-spacing: .2em;
+      animation: pulse2 1.2s ease-in-out infinite;
+    }
+
+    @keyframes pulse2 { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
+
+    /* ── RESULT ─────────────────────────────────────────────────── */
+    #result { display: none; }
+
+    .result-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      animation: revealCard .6s cubic-bezier(.16,1,.3,1) both;
+    }
+
+    @keyframes revealCard {
+      from { opacity: 0; transform: translateY(20px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .result-header {
+      padding: 28px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .result-header.is-real { background: rgba(200,247,208,.06); }
+    .result-header.is-fake { background: rgba(247,200,200,.06); }
+
+    .result-verdict {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .verdict-icon {
+      font-size: 2.2rem;
+      line-height: 1;
+    }
+
+    .verdict-label {
+      font-family: var(--font-display);
+      font-size: clamp(2rem, 5vw, 3.5rem);
+      letter-spacing: .08em;
+      line-height: 1;
+    }
+
+    .verdict-label.real { color: #6ee7a0; }
+    .verdict-label.fake { color: #e7a0a0; }
+
+    .result-conf {
+      text-align: right;
+    }
+
+    .conf-number {
+      font-family: var(--font-display);
+      font-size: 3rem;
+      line-height: 1;
+      color: var(--white);
+    }
+
+    .conf-label {
+      font-family: var(--font-mono);
+      font-size: .6rem;
+      color: var(--grey);
+      letter-spacing: .15em;
+      text-transform: uppercase;
+    }
+
+    /* ── GAUGE ──────────────────────────────────────────────────── */
+    .gauge-row {
+      padding: 20px 32px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .gauge-track {
+      height: 3px;
+      background: var(--border);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .gauge-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 2px;
+      transition: width 1s cubic-bezier(.16,1,.3,1);
+    }
+
+    .gauge-fill.real { background: #6ee7a0; }
+    .gauge-fill.fake { background: #e7a0a0; }
+
+    .gauge-meta {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 8px;
+      font-family: var(--font-mono);
+      font-size: .6rem;
+      color: var(--grey);
+    }
+
+    /* ── STATS ROW ──────────────────────────────────────────────── */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1px;
+      background: var(--border);
+    }
+
+    .stat {
+      background: var(--black);
+      padding: 24px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .stat-k {
+      font-family: var(--font-mono);
+      font-size: .6rem;
+      color: var(--grey);
+      letter-spacing: .18em;
+      text-transform: uppercase;
+    }
+
+    .stat-v {
+      font-family: var(--font-display);
+      font-size: 2rem;
+      letter-spacing: .05em;
+      color: var(--white);
+    }
+
+    /* ── RESOURCES ──────────────────────────────────────────────── */
+    .resources-section {
+      margin-top: 48px;
+      animation: fadeUp .9s .65s cubic-bezier(.16,1,.3,1) both;
+    }
+
+    .resources-list {
+      display: flex;
+      gap: 12px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+
+    .res-link {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 20px;
+      font-family: var(--font-mono);
+      font-size: .7rem;
+      color: var(--grey);
+      text-decoration: none;
+      letter-spacing: .1em;
+      transition: border-color .2s, color .2s;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .res-link:hover { border-color: #555; color: var(--white); }
+
+    .res-arrow { transition: transform .2s; }
+    .res-link:hover .res-arrow { transform: translate(3px, -3px); }
+
+    /* ── FOOTER ─────────────────────────────────────────────────── */
+    footer {
+      margin-top: 80px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: gap;
+      animation: fadeUp .9s .8s cubic-bezier(.16,1,.3,1) both;
+    }
+
+    .footer-brand {
+      font-family: var(--font-display);
+      font-size: 1.2rem;
+      letter-spacing: .1em;
+    }
+
+    .footer-meta {
+      font-family: var(--font-mono);
+      font-size: .65rem;
+      color: var(--grey);
+      text-align: right;
+      line-height: 1.8;
+    }
+
+    /* ── TICKER ─────────────────────────────────────────────────── */
+    .ticker-wrap {
+      overflow: hidden;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 0;
+      margin: 32px 0;
+      animation: fadeUp .9s .45s cubic-bezier(.16,1,.3,1) both;
+    }
+
+    .ticker {
+      display: flex;
+      gap: 48px;
+      width: max-content;
+      animation: ticker 18s linear infinite;
+      font-family: var(--font-mono);
+      font-size: .65rem;
+      color: var(--grey);
+      letter-spacing: .15em;
+      white-space: nowrap;
+    }
+
+    @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+    /* ── ANIMATIONS ─────────────────────────────────────────────── */
+    @keyframes slideDown {
+      from { opacity: 0; transform: translateY(-20px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(24px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── RESPONSIVE ─────────────────────────────────────────────── */
+    @media (max-width: 600px) {
+      .page { padding: 0 20px 60px; }
+      .examples-grid { grid-template-columns: 1fr; }
+      .stats-row { grid-template-columns: 1fr 1fr; }
+      .result-header { flex-direction: column; align-items: flex-start; gap: 16px; }
+      footer { flex-direction: column; gap: 12px; align-items: flex-start; }
+      .footer-meta { text-align: left; }
+      .actions { flex-direction: column; }
+      .btn-primary { min-width: unset; }
+    }
+  </style>
+</head>
+
+<body>
+  <!-- Custom cursor -->
+  <div id="cursor"></div>
+  <div id="cursor-ring"></div>
+
+  <div class="page">
+
+    <!-- Header -->
+    <header>
+      <div class="brand">
+        <div class="brand-name">VERITAS</div>
+        <div class="brand-sub">News Authenticity Engine · v2.0</div>
+      </div>
+      <div class="header-meta">
+        <div class="status-dot"><span class="dot"></span> MODEL ACTIVE</div>
+        <div class="status-dot" style="gap:6px;margin-top:2px;">
+          <span style="font-family:var(--font-mono);font-size:.62rem;color:#555;">ANN · TF-IDF · 10K FEATURES</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Hero -->
+    <section class="hero">
+      <h2>DETECT WHAT'S<br>REAL. INSTANTLY.</h2>
+      <p>Paste any headline or article. Our trained neural network classifies it in milliseconds with a confidence score.</p>
+    </section>
+
+    <!-- Ticker -->
+    <div class="ticker-wrap">
+      <div class="ticker">
+        <span>BINARY CLASSIFICATION</span><span>·</span>
+        <span>98% ACCURACY</span><span>·</span>
+        <span>45,000 TRAINING SAMPLES</span><span>·</span>
+        <span>BIGRAM TF-IDF</span><span>·</span>
+        <span>DEEP ANN 512→256→128</span><span>·</span>
+        <span>BATCHNORM + DROPOUT</span><span>·</span>
+        <span>BINARY CLASSIFICATION</span><span>·</span>
+        <span>·</span>
+        <span>98% ACCURACY</span><span>·</span>
+        <span>45,000 TRAINING SAMPLES</span><span>·</span>
+        <span>BIGRAM TF-IDF</span><span>·</span>
+        <span>DEEP ANN 512→256→128</span><span>·</span>
+        <span>BATCHNORM + DROPOUT</span><span>·</span>
+      </div>
+    </div>
+
+    <!-- Input -->
+    <section class="input-section">
+      <div class="input-label">Input Article / Headline</div>
+      <div class="textarea-wrap">
+        <textarea
+          id="newsInput"
+          rows="6"
+          maxlength="5000"
+          placeholder="Paste news headline or article content here…"
+          oninput="updateChar()"
+        ></textarea>
+        <div class="char-count" id="charCount">0 / 5000</div>
+      </div>
+
+      <div class="actions">
+        <button class="btn-primary" onclick="analyzeNews()">
+          <span>ANALYSE NOW →</span>
+        </button>
+        <button class="btn-ghost" onclick="clearAll()">CLEAR</button>
+      </div>
+    </section>
+
+    <!-- Loader -->
+    <div id="loader">
+      <div class="loader-bar-wrap"><div class="loader-bar"></div></div>
+      <div class="loader-text">RUNNING INFERENCE · PLEASE WAIT</div>
+    </div>
+
+    <!-- Result -->
+    <div id="result"></div>
+
+    <hr class="divider" />
+
+    <!-- Examples -->
+    <section class="examples-section">
+      <div class="input-label">Quick Examples</div>
+      <div class="examples-grid">
+        <div class="example-item" onclick="useExample(0)">
+          <span class="ex-tag real">LIKELY REAL</span>
+          <span class="ex-text">NASA announces breakthrough in space exploration technology for 2026 Mars mission</span>
+        </div>
+        <div class="example-item" onclick="useExample(1)">
+          <span class="ex-tag fake">LIKELY FAKE</span>
+          <span class="ex-text">Scientists confirm that drinking bleach cures all diseases overnight</span>
+        </div>
+        <div class="example-item" onclick="useExample(2)">
+          <span class="ex-tag real">LIKELY REAL</span>
+          <span class="ex-text">Federal Reserve announces interest rate hike to combat rising inflation</span>
+        </div>
+        <div class="example-item" onclick="useExample(3)">
+          <span class="ex-tag fake">LIKELY FAKE</span>
+          <span class="ex-text">Trump secretly built a time machine, anonymous sources claim</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Resources -->
+    <section class="resources-section">
+      <div class="input-label">Verify Further</div>
+      <div class="resources-list">
+        <a class="res-link" href="https://toolbox.google.com/factcheck" target="_blank">
+          GOOGLE FACT CHECK <span class="res-arrow">↗</span>
+        </a>
+        <a class="res-link" href="https://www.snopes.com" target="_blank">
+          SNOPES <span class="res-arrow">↗</span>
+        </a>
+        <a class="res-link" href="https://www.politifact.com" target="_blank">
+          POLITIFACT <span class="res-arrow">↗</span>
+        </a>
+        <a class="res-link" href="https://apnews.com" target="_blank">
+          AP NEWS <span class="res-arrow">↗</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer>
+      <div class="footer-brand">VERITAS</div>
+      <div class="footer-meta">
+        ANN · TENSORFLOW · SCIKIT-LEARN<br>
+        TF-IDF 10K FEATURES · BIGRAMS · ADAM OPTIMISER
+      </div>
+    </footer>
+
+  </div><!-- /page -->
+
+  <script>
+    /* ── CURSOR ─────────────────────────────────────────────── */
+    const cur  = document.getElementById('cursor');
+    const ring = document.getElementById('cursor-ring');
+    let mx = 0, my = 0, rx = 0, ry = 0;
+
+    document.addEventListener('mousemove', e => {
+      mx = e.clientX; my = e.clientY;
+      cur.style.left  = mx + 'px';
+      cur.style.top   = my + 'px';
+    });
+
+    (function animRing() {
+      rx += (mx - rx) * .12;
+      ry += (my - ry) * .12;
+      ring.style.left = rx + 'px';
+      ring.style.top  = ry + 'px';
+      requestAnimationFrame(animRing);
+    })();
+
+    document.querySelectorAll('button, .example-item, .res-link, textarea').forEach(el => {
+      el.addEventListener('mouseenter', () => {
+        cur.style.width  = '18px';
+        cur.style.height = '18px';
+      });
+      el.addEventListener('mouseleave', () => {
+        cur.style.width  = '10px';
+        cur.style.height = '10px';
+      });
+    });
+
+    /* ── CHAR COUNT ─────────────────────────────────────────── */
+    function updateChar() {
+      const v = document.getElementById('newsInput').value.length;
+      document.getElementById('charCount').textContent = v + ' / 5000';
+    }
+
+    /* ── EXAMPLES ───────────────────────────────────────────── */
+    const EXAMPLES = [
+      "NASA announces breakthrough in space exploration technology for 2026 Mars mission",
+      "Scientists confirm that drinking bleach cures all diseases overnight",
+      "Federal Reserve announces interest rate hike to combat rising inflation",
+      "Trump secretly built a time machine, anonymous sources claim"
+    ];
+
+    function useExample(i) {
+      document.getElementById('newsInput').value = EXAMPLES[i];
+      updateChar();
+      analyzeNews();
+    }
+
+    /* ── CLEAR ──────────────────────────────────────────────── */
+    function clearAll() {
+      document.getElementById('newsInput').value = '';
+      updateChar();
+      document.getElementById('result').style.display = 'none';
+      document.getElementById('result').innerHTML = '';
+    }
+
+    /* ── ANALYSE ─────────────────────────────────────────────── */
+    async function analyzeNews() {
+      const text = document.getElementById('newsInput').value.trim();
+      if (!text) {
+        shakeTextarea();
+        return;
+      }
+
+      const loader = document.getElementById('loader');
+      const result = document.getElementById('result');
+
+      loader.style.display = 'flex';
+      result.style.display = 'none';
+      result.innerHTML = '';
+
+      try {
+        const res  = await fetch('/predict', {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body:    JSON.stringify({ text })
+        });
+
+        if (!res.ok) throw new Error('API error ' + res.status);
+        const data = await res.json();
+        renderResult(data);
+      } catch (err) {
+        renderError(err.message);
+      } finally {
+        loader.style.display = 'none';
+      }
+    }
+
+    /* ── RENDER RESULT ──────────────────────────────────────── */
+    function renderResult({ label, confidence, probability }) {
+      const isReal   = label === 'REAL';
+      const cls      = isReal ? 'real' : 'fake';
+      const icon     = isReal ? '✓' : '✕';
+      const confPct  = typeof confidence === 'number' ? confidence : parseFloat(confidence);
+      const probVal  = typeof probability === 'number' ? probability : parseFloat(probability);
+
+      const resultEl = document.getElementById('result');
+      resultEl.innerHTML = `
+        <div class="result-card">
+          <div class="result-header is-${cls}">
+            <div class="result-verdict">
+              <div class="verdict-icon">${icon}</div>
+              <div class="verdict-label ${cls}">${label} NEWS</div>
+            </div>
+            <div class="result-conf">
+              <div class="conf-number" id="animConf">0%</div>
+              <div class="conf-label">Confidence Score</div>
+            </div>
+          </div>
+
+          <div class="gauge-row">
+            <div class="gauge-track">
+              <div class="gauge-fill ${cls}" id="gaugeFill"></div>
+            </div>
+            <div class="gauge-meta">
+              <span>0%</span>
+              <span id="gaugeMid">${confPct.toFixed(1)}%</span>
+              <span>100%</span>
+            </div>
+          </div>
+
+          <div class="stats-row">
+            <div class="stat">
+              <div class="stat-k">Verdict</div>
+              <div class="stat-v">${label}</div>
+            </div>
+            <div class="stat">
+              <div class="stat-k">Confidence</div>
+              <div class="stat-v" id="statConf">—</div>
+            </div>
+            <div class="stat">
+              <div class="stat-k">Raw Prob (Real)</div>
+              <div class="stat-v">${probVal.toFixed(3)}</div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      resultEl.style.display = 'block';
+
+      /* Animate gauge */
+      setTimeout(() => {
+        document.getElementById('gaugeFill').style.width = confPct + '%';
+      }, 80);
+
+      /* Animate confidence counter */
+      animateCounter('animConf', 0, confPct, 900, v => v.toFixed(1) + '%');
+      animateCounter('statConf', 0, confPct, 900, v => v.toFixed(1) + '%');
+    }
+
+    /* ── COUNTER ANIMATION ──────────────────────────────────── */
+    function animateCounter(id, from, to, duration, fmt) {
+      const el    = document.getElementById(id);
+      if (!el) return;
+      const start = performance.now();
+      function step(now) {
+        const p = Math.min((now - start) / duration, 1);
+        const ease = 1 - Math.pow(1 - p, 3);
+        el.textContent = fmt(from + (to - from) * ease);
+        if (p < 1) requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    }
+
+    /* ── RENDER ERROR ───────────────────────────────────────── */
+    function renderError(msg) {
+      const resultEl = document.getElementById('result');
+      resultEl.innerHTML = `
+        <div class="result-card" style="border-color:#555;">
+          <div class="result-header" style="background:rgba(255,255,255,.02);">
+            <div class="result-verdict">
+              <div class="verdict-icon">⚠</div>
+              <div class="verdict-label" style="color:#888;font-size:1.8rem;">API UNAVAILABLE</div>
+            </div>
+          </div>
+          <div class="stat" style="padding:24px 32px;">
+            <div class="stat-k">Details</div>
+            <div style="font-family:var(--font-mono);font-size:.75rem;color:var(--grey);margin-top:6px;">${msg}</div>
+            <div style="font-family:var(--font-mono);font-size:.7rem;color:#555;margin-top:12px;">
+              Make sure <code style="color:#888;">api.py</code> is running on <code style="color:#888;">localhost:8000</code><br>
+              Run: <code style="color:#888;">uvicorn api:app --reload</code>
+            </div>
+          </div>
+        </div>
+      `;
+      resultEl.style.display = 'block';
+    }
+
+    /* ── SHAKE TEXTAREA ─────────────────────────────────────── */
+    function shakeTextarea() {
+      const ta = document.getElementById('newsInput');
+      ta.style.borderColor = '#e7a0a0';
+      ta.style.animation   = 'none';
+      setTimeout(() => {
+        ta.style.animation   = 'shakeX .4s ease';
+        ta.style.borderColor = '';
+      }, 10);
+    }
+
+    /* inject shakeX keyframe dynamically */
+    const styleEl = document.createElement('style');
+    styleEl.textContent = `
+      @keyframes shakeX {
+        0%,100%{transform:translateX(0)}
+        20%{transform:translateX(-8px)}
+        40%{transform:translateX(8px)}
+        60%{transform:translateX(-5px)}
+        80%{transform:translateX(5px)}
+      }
+    `;
+    document.head.appendChild(styleEl);
+  </script>
+</body>
+</html>
