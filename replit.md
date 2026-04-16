@@ -1,57 +1,69 @@
-# VERITAS — Fake News Detection App
+# VERITAS — Fake News Detection App (v3.1)
 
 ## Overview
-A fake news detection system using NLP and a trained ANN to classify news articles as "REAL" or "FAKE". ~98% accuracy on ~45,000 samples using Bigram TF-IDF vectorization.
+ANN-based fake news detector. ~98% accuracy, 45K training samples, Bigram TF-IDF.
 
-## Architecture
-- **Frontend**: `index.html` — full-page multi-tab SPA served by FastAPI, deployable as static site on Vercel
-- **API Backend**: `api.py` (FastAPI, port 5000) — predict, fetch-url, batch-predict, optional API key auth
-- **Streamlit Dashboard**: `app.py` — separate Streamlit app for Streamlit Cloud deployment
-- **ML Model**: `best_model.h5` (TensorFlow/Keras ANN)
-- **Vectorizer**: `tfidf_vectorizer.pkl`
-- **Scaler**: `scaler.pkl`
+## Deployment Architecture
 
-## Deployment Targets
-| Target | File | Command |
-|---|---|---|
-| Replit | `api.py` + `index.html` | `uvicorn api:app --host 0.0.0.0 --port 5000` |
-| Streamlit Cloud | `app.py` | `streamlit run app.py` |
-| Vercel | `index.html` | Static deploy via `vercel.json` |
+```
+Vercel (static)          Render (backend)         PostgreSQL (Render DB)
+index.html  ──── API calls ────►  api.py  ──── SQLAlchemy ────► analyses / feedback tables
+                                 database.py
+```
 
-## Frontend Features (index.html — v3.0)
-Full-page app with 5 tabs, no max-width constraint, two-column layout:
-1. **🔍 Analyze** — text input, verdict card, confidence gauge, word highlights, confidence alerts, examples
-2. **🌐 URL** — paste article URL, server-side extraction via `/fetch-url`, source credibility badge
-3. **📊 Batch** — CSV upload with drag-and-drop, per-row predictions, summary stats, download results
-4. **📈 History** — session log, pie chart, confidence histogram, export CSV, clear
-5. **💬 Feedback** — report wrong predictions, export feedback CSV
+| Target | Command |
+|---|---|
+| Replit (dev) | `uvicorn api:app --host 0.0.0.0 --port 5000` |
+| Streamlit Cloud | `streamlit run app.py` |
+| Render (backend) | `uvicorn api:app --host 0.0.0.0 --port $PORT` |
+| Vercel (frontend) | Static deploy via `vercel.json`, point to Render URL via ⚙ SETTINGS |
 
-## Streamlit Features (app.py)
-Same 5 features implemented with Streamlit components + plotly charts.
+## Database
+- **Local / Replit**: SQLite (`veritas.db`, auto-created)
+- **Production (Render)**: PostgreSQL via `DATABASE_URL` env var
+- **Tables**: `analyses` (all predictions), `feedback` (wrong prediction reports)
 
-## API Endpoints (v3.0)
+## API Endpoints (v3.1)
 - `GET /` — HTML frontend
-- `POST /predict` — `{"text"}` → `{"label","confidence","probability","top_words"}`
-- `POST /fetch-url` — `{"url"}` → `{"text","domain","source_status"}`
-- `POST /batch-predict` — `{"items":[{"text"},...]}` → `{"results":[...]}`
-- `GET /health` — status check
+- `POST /predict` — `{text}` → `{label, confidence, probability, top_words}`
+- `POST /fetch-url` — `{url}` → `{text, domain, source_status}`
+- `POST /batch-predict` — `{items:[{text},...]}` → `{results:[...]}`
+- `GET /history` — fetch all saved analyses from DB
+- `POST /history` — save analysis entry to DB
+- `DELETE /history` — clear all history from DB
+- `GET /feedback` — fetch all saved feedback from DB
+- `POST /feedback` — save feedback entry to DB
+- `GET /health` — status, api_key, db connection
 
-## API Key Auth
-Set `VERITAS_API_KEY` env var → requires `X-API-Key` header on `/predict` and `/batch-predict`.
-Configure via ⚙ API URL button in the frontend (also sets confidence threshold, saved to localStorage).
-
-## Vercel Deployment (index.html)
-1. Deploy `index.html` as static site via `vercel.json`
-2. Click ⚙ API URL in the header, enter your deployed Replit API URL
-3. Saved to browser localStorage
+## Frontend Features (index.html v3.1)
+Full-page, two-column, 5 tabs. All data saved to backend database:
+1. **🔍 Analyze** — text input, vivid red/green result card, word chips, confidence alert
+2. **🌐 URL** — fetch + analyze any URL, source credibility badge
+3. **📊 Batch** — CSV drag-and-drop, per-row predictions, summary stats
+4. **📈 History** — loaded from DB, pie chart, histogram, table, export
+5. **💬 Feedback** — saved to DB, export CSV
 
 ## Key Files
-- `api.py` — FastAPI backend v3.0
-- `app.py` — Streamlit dashboard
-- `index.html` — Full-page multi-tab frontend v3.0
-- `requirements.txt` — Python dependencies
-- `vercel.json` — Vercel static config
-- `best_model.h5`, `tfidf_vectorizer.pkl`, `scaler.pkl` — ML artefacts
+- `api.py` — FastAPI v3.1 with all endpoints
+- `database.py` — SQLAlchemy models (Analysis, Feedback), SQLite/PostgreSQL
+- `app.py` — Streamlit dashboard (Streamlit Cloud deployment)
+- `index.html` — Full-page SPA v3.1
+- `requirements.txt` — All Python dependencies
+- `vercel.json` — Vercel static site config
+- `render.yaml` — Render web service + PostgreSQL config
 
-## Dependencies
-Python 3.12: fastapi, uvicorn, tensorflow, scikit-learn, pandas, numpy, plotly, streamlit, trafilatura, langdetect, pydantic
+## Deploying to Render
+1. Push to GitHub
+2. Go to render.com → New → Web Service → connect repo
+3. Build command: `pip install -r requirements.txt`
+4. Start command: `uvicorn api:app --host 0.0.0.0 --port $PORT`
+5. Add a PostgreSQL database → DATABASE_URL auto-set
+
+## Deploying to Vercel
+1. Deploy `index.html` as static via `vercel.json`
+2. Open the live site → click ⚙ SETTINGS → enter your Render backend URL
+3. This is stored in browser localStorage
+
+## Environment Variables
+- `DATABASE_URL` — PostgreSQL connection string (Render sets this automatically)
+- `VERITAS_API_KEY` — Optional: protects `/predict` and `/batch-predict` with `X-API-Key` header
